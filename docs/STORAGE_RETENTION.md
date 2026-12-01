@@ -129,8 +129,10 @@ Recovery performed:
    `3e2c4e5af2f58f1b2fb264a95c7d1002cc941a970ac6ac9a772c6fbe6b03ae18`.
 5. Restarted Postgres and API. DB queries succeeded; filesystem measured about
    197 MiB used / 4.3 GiB available (5%); public brief pages rendered again.
-   Platform volume-use metrics initially continued to report the older size,
-   so compare current filesystem readings with metric timestamps.
+   Railway still reported approximately 4,997 MB allocated after cleanup.
+   Do not assume this is a delayed metric: Railway's storage-layer allocation
+   can remain higher than guest filesystem usage after deletion. Check both
+   `df` and Railway metrics; restarting Postgres does not reset allocation.
 
 Prevention in code:
 
@@ -159,3 +161,56 @@ capacity alert and write-backpressure system are still separate future work;
 this change is not a claim that storage can never fill. Do not delete `pg_wal`
 files manually or remove the preserved backup/old volume without an explicit
 retention/backup decision.
+
+## 2026-12-02 KST: clean-volume migration without capacity expansion
+
+The owner authorized a same-capacity volume migration through Railway MCP.
+The operational mount and internal Postgres endpoint are unchanged.
+
+- Old volume: `postgres-recovery-20261126`
+  (`3fd75a43-f9ad-4227-bd7a-7bc77390f9da`), 5,000 MB; Railway reported
+  4,996.56 MB while the guest filesystem used approximately 212 MB.
+- New active volume: `postgres-clean-20261202`
+  (`a94adead-b2ec-4c64-898c-03476db71d2a`), also 5,000 MB, region `iad`,
+  mounted on the existing Postgres service at `/var/lib/postgresql/data`.
+- A temporary Postgres 18 service restored a custom-format dump over Railway's
+  private network. No public DB endpoint or local backup export was used.
+- The first comparison detected one additional liquidation-coverage row.
+  Backend process suspension alone was not a sufficient write barrier.
+  The source database was then placed in default transaction read-only mode,
+  existing connections were terminated, and a fresh dump was restored.
+  Counts and ordered row-content hashes matched across all 27 public tables
+  before switching the volume. Three brief sessions and twelve paper decisions
+  were retained. The new database's default transaction read-only setting is off.
+- The old mount was detached and the verified new mount moved to Postgres in
+  one reviewed staged environment change. Backend containers were restarted;
+  the temporary migration service was removed after the switch.
+- A fresh owner-only backup is stored on the new active volume:
+  `/var/lib/postgresql/data/volume-migration-20261202.dump` (38,221,694 bytes),
+  SHA-256 `e257b6f80e242c6e802a54e021a353c170a5f83345bfa23e91eae1cd7d023c96`.
+  This on-volume backup is not independent disaster recovery.
+- After cutover, Railway reported 133.24 MB allocated (an initial sample,
+  not a long-term growth estimate); `df` reported 280 MB used, approximately
+  4.3 GiB free. A temporary 8 KiB insert succeeded and was rolled back.
+- Authenticated frontend requests to `/`, `/rankings`, `/liquidations` and
+  `/briefs` all returned 200 without the market-data-unavailable message.
+  Pipeline status returned 200 with live market/trader/whale data and 10/10
+  watched-liquidation coverage. Readiness returned 503 with database `ok`:
+  the separate market-wide liquidation collector remains unavailable.
+  Existing OpenAI 429 and paper-funding warnings remain unresolved; Telegram
+  was not configured in the production pipeline and no test message was sent.
+- All three production services were Online with no pending changes after
+  removing the temporary service. The detached old recovery volume remains
+  available for rollback; automatic approval review rejected its deletion
+  because explicit approval to permanently remove that volume was missing.
+  Deleting it is the only outstanding migration cleanup step. The even older
+  detached `postgres-volume` was already pending deletion before this switch.
+
+If rollback is needed, stop application writes before reattaching the old
+volume. Its database was intentionally left read-only: explicitly reset
+`default_transaction_read_only` using a writable maintenance connection before
+resuming writes. It contains the pre-cutover state, so reconcile any data
+collected after cutover before returning it to production.
+
+Railway explains its allocated-block metric and fresh-volume reset here:
+https://station.railway.com/questions/inaccurate-data-please-help-7f9bc79e
