@@ -7,6 +7,7 @@ import hashlib
 import json
 import zlib
 from datetime import datetime, timezone
+from sqlalchemy import func
 
 from app.db import SessionLocal
 from app.config import settings
@@ -14,6 +15,33 @@ from app.models.orm import EvidenceRow, WhaleFlowRow
 from app.services.store import store
 
 COMPRESSED_PREFIX = "zlib-v1:"
+FLOW_PREVIEW_LIMIT = 100
+FLOW_SUMMARY_LIMIT = 2000
+
+
+def capture_flows(db, now: datetime) -> dict:
+    """Exact net changes plus a bounded raw preview, never an entire hour copied."""
+    from datetime import timedelta
+    cutoff = now - timedelta(hours=1)
+    filters = (WhaleFlowRow.created_at >= cutoff, WhaleFlowRow.created_at <= now)
+    total = db.query(func.count(WhaleFlowRow.id)).filter(*filters).scalar() or 0
+    rows = (db.query(WhaleFlowRow).filter(*filters)
+            .order_by(WhaleFlowRow.created_at.desc(), WhaleFlowRow.id.desc()).limit(FLOW_PREVIEW_LIMIT).all())
+    grouped = (db.query(WhaleFlowRow.trader_address, WhaleFlowRow.asset,
+                       func.sum(WhaleFlowRow.delta_usd), func.count(WhaleFlowRow.id))
+               .filter(*filters).group_by(WhaleFlowRow.trader_address, WhaleFlowRow.asset)
+               .order_by(WhaleFlowRow.trader_address, WhaleFlowRow.asset).limit(FLOW_SUMMARY_LIMIT + 1).all())
+    return {
+        "flows": [{"wallet": r.trader_address, "asset": r.asset, "previous_usd": r.previous_usd,
+                   "current_usd": r.current_usd, "delta_usd": r.delta_usd, "as_of": r.created_at,
+                   "previous_as_of": r.previous_at, "source": "snapshot_delta_not_fill"} for r in rows],
+        "flow_summary": [{"wallet": wallet, "asset": asset, "net_delta_usd": float(net or 0),
+                          "observations": count} for wallet, asset, net, count in grouped[:FLOW_SUMMARY_LIMIT]],
+        "flow_capture": {"window_start": cutoff.isoformat(), "window_end": now.isoformat(),
+                         "total_rows": total, "included_rows": len(rows), "truncated": total > len(rows),
+                         "summary_truncated": len(grouped) > FLOW_SUMMARY_LIMIT,
+                         "source": "snapshot_delta_not_fill"},
+    }
 
 
 def encode_body(raw: str) -> str:
@@ -49,17 +77,12 @@ def capture_context() -> dict:
         }
     context["liquidation_coverage"] = summary()
     with SessionLocal() as db:
-        from datetime import timedelta
-        rows = db.query(WhaleFlowRow).filter(WhaleFlowRow.created_at >= datetime.now(timezone.utc) - timedelta(hours=1)).all()
-        context["flows"] = [{"wallet": r.trader_address, "asset": r.asset, "previous_usd": r.previous_usd,
-                             "current_usd": r.current_usd, "delta_usd": r.delta_usd, "as_of": r.created_at,
-                             "previous_as_of": r.previous_at,
-                             "source": "snapshot_delta_not_fill"} for r in rows]
+        context.update(capture_flows(db, datetime.now(timezone.utc)))
     return context
 
 
 def envelope(kind: str, inputs: dict, outputs: dict | list, *, context: dict | None = None) -> tuple[str, str]:
-    body = {"schema_version": 1, "engine_version": f"{kind}_v1", "kind": kind,
+    body = {"schema_version": 2, "engine_version": f"{kind}_v1", "kind": kind,
             "created_at": datetime.now(timezone.utc).isoformat(), "inputs": inputs,
             "context": context if context is not None else capture_context(), "outputs": outputs}
     raw = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False)
@@ -69,7 +92,10 @@ def envelope(kind: str, inputs: dict, outputs: dict | list, *, context: dict | N
 def save(db, evidence: tuple[str, str]) -> str:
     key, raw = evidence
     if db.get(EvidenceRow, key) is None:
-        db.add(EvidenceRow(id=key, body=encode_body(raw)))
+        body = encode_body(raw)
+        if len(body.encode("utf-8")) > max(1, settings.evidence_max_stored_bytes):
+            raise ValueError("Evidence exceeds configured storage limit")
+        db.add(EvidenceRow(id=key, body=body))
     return key
 
 

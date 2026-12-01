@@ -60,7 +60,7 @@ python -m scripts.maintain_storage --reset-transient
 python -m scripts.maintain_storage --reset-transient --apply
 ```
 
-The reset discards ALL market snapshots, trader inferences, Pulse signals and
+The reset discards ALL market snapshots, trader inferences, whale flows, Pulse signals and
 results (including recent observations). On PostgreSQL it locks durable
 reference tables, keeps their evidence in memory (maximum 64 MiB, aborts before
 truncation if exceeded), truncates transient and evidence tables, and restores
@@ -88,3 +88,74 @@ lifecycle, batch limits, lossless legacy/compressed retrieval and corruption,
 coin GET reuse, and transient reset preserving durable records. Tests use a
 temporary SQLite DB and isolated PostgreSQL schemas when
 `RETENTION_TEST_POSTGRES_URL` is supplied. PostgreSQL CI runs both variants.
+
+
+## 2026-12-02 KST: disk-full recovery and bounded evidence
+
+Production recovery was explicitly approved by the owner, including replacement
+of the full PGDATA directory with a validated cleaned copy. No paid capacity
+increase was performed. This is an incident procedure, not an automatic reset.
+
+Measured cause:
+
+- Active `postgres-recovery-20261126` volume: 5,000 MB provisioned, filesystem
+  100% full with zero available blocks. The detached `postgres-volume` was also
+  full; its warning is separate from the active DB.
+- Postgres repeatedly failed its recovery checkpoint with `No space left on
+  device`; application queries failed with `database system is in recovery mode`.
+- `signal_evidence`: 3,991 MiB total, 2,062 rows with 3,841 MiB stored bodies.
+  Their timestamps spanned approximately 36 hours (Nov 26–27 UTC). Whale flows
+  occupied 358 MiB / 1,447,688 rows; market snapshots occupied only 80 MiB.
+- Every evidence context copied an entire raw hour of whale-flow rows. Repeated
+  snapshots duplicated megabytes of identical history. Paper decisions also
+  repeated the full hour/universe for each asset. Compression alone did not
+  solve this. Seven-day age retention could not prevent a database filling in
+  about a day and a half, and failed once the database could no longer recover.
+
+Recovery performed:
+
+1. Paused API/collectors and original Postgres processes. Preserved the original
+   persistent cluster while creating an isolated copy on the existing container
+   filesystem; started it with Unix socket only on port 55432.
+2. Preserved evidence referenced by alerts, brief sessions and current briefs;
+   reset authorized test snapshots/inference/Pulse/whale flows and orphan evidence.
+   All remaining tables, including paper accounting, were retained.
+3. Cleaned DB size was approximately 60 MiB. A custom-format dump was restored
+   into a separate validation DB. Counts matched: three brief sessions, four
+   referenced evidence records and twelve paper decisions.
+4. Replaced persistent PGDATA with the stopped, validated cleaned copy. Retained
+   `/var/lib/postgresql/data/recovery-backup-20261202.dump` on the persistent
+   volume with owner-only access. Dump checksum:
+   `3e2c4e5af2f58f1b2fb264a95c7d1002cc941a970ac6ac9a772c6fbe6b03ae18`.
+5. Restarted Postgres and API. DB queries succeeded; filesystem measured about
+   197 MiB used / 4.3 GiB available (5%); public brief pages rendered again.
+   Platform volume-use metrics initially continued to report the older size,
+   so compare current filesystem readings with metric timestamps.
+
+Prevention in code:
+
+- Evidence format v2 keeps at most 100 recent raw flow observations, plus exact
+  whole-window net totals grouped by wallet/asset (maximum 2,000 groups, with
+  explicit truncation metadata). Window boundaries exclude future observations.
+  The web evidence page labels the limited preview and shows the group totals.
+- `EVIDENCE_MAX_STORED_BYTES=262144` limits each new stored/compressed evidence
+  body to 256 KiB. Oversized records fail before insert; callers keep existing
+  fail-closed/stale behavior. Do not truncate emitted decisions to satisfy the
+  limit. Historical larger evidence remains readable with its original hash.
+- Paper decisions retain only the positions, three market observations and
+  top-five net-flow inputs actually used for that asset. Trading rules, config
+  hash and existing ledger are unchanged. Legacy saved decision inputs are not
+  rewritten.
+- Cached market briefs return before rebuilding evidence context. Coin brief
+  cache, original observation times and immutable published editions remain.
+- Retention periods are unchanged: hot snapshots/inference seven days, raw
+  whale flows 48h, resolved Pulse results 30 days. Referenced publications/alert
+  evidence and paper records have no automatic expiry. These are logical
+  policies, not a guaranteed physical capacity or historical replay promise.
+
+After deployment, sample new evidence body sizes and database/volume growth.
+A daily growth projection must use measured bytes, not row count alone. A
+capacity alert and write-backpressure system are still separate future work;
+this change is not a claim that storage can never fill. Do not delete `pg_wal`
+files manually or remove the preserved backup/old volume without an explicit
+retention/backup decision.

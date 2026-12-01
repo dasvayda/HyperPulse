@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     retention_interval_seconds: int = 3600
     retention_batch_size: int = 500
     retention_max_batches: int = 20
+    # Refuse oversized new evidence instead of exhausting the database.
+    evidence_max_stored_bytes: int = 262_144
 
     # CoinMarketCap (optional — keyless public API works without this)
     cmc_api_key: str = ""

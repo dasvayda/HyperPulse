@@ -235,7 +235,7 @@ def _position_consensus(asset: str, roster: list[dict]) -> tuple[str, float | No
     return "mixed", round(long_pct, 2)
 
 
-def _flow_consensus(db: Session, asset: str, at: datetime) -> tuple[str, float | None]:
+def _ranked_flows(db: Session, asset: str, at: datetime) -> list[tuple[str, float]]:
     rows = (
         db.query(
             WhaleFlowRow.trader_address,
@@ -249,11 +249,15 @@ def _flow_consensus(db: Session, asset: str, at: datetime) -> tuple[str, float |
         .group_by(WhaleFlowRow.trader_address)
         .all()
     )
-    ranked = sorted(
+    return sorted(
         [(str(address), float(net or 0.0)) for address, net in rows if abs(float(net or 0.0)) >= 1.0],
         key=lambda item: abs(item[1]),
         reverse=True,
     )[: int(CONFIG["flow_size"])]
+
+
+def _flow_consensus(db: Session, asset: str, at: datetime, *, ranked=None) -> tuple[str, float | None]:
+    ranked = _ranked_flows(db, asset, at) if ranked is None else ranked
     if len(ranked) < int(CONFIG["flow_min_wallets"]):
         return "unavailable", None
     positive = sum(value for _, value in ranked if value > 0)

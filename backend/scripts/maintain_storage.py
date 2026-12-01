@@ -16,7 +16,7 @@ from sqlalchemy import delete, select, text, union
 from app.db import SessionLocal, engine
 from app.models.orm import (
     AlertRow, BriefSessionRow, EvidenceRow, InferenceRow, MarketBriefRow,
-    MarketSnapshotRow, PulseResultRow, PulseSignalRow,
+    MarketSnapshotRow, PulseResultRow, PulseSignalRow, WhaleFlowRow,
 )
 from app.services.retention import run_retention
 
@@ -39,7 +39,7 @@ def storage_report():
 def reset_transient():
     """Maintenance window only. No CASCADE and no changes to paper_* tables."""
     with SessionLocal() as db:
-        models = (PulseResultRow, PulseSignalRow, MarketSnapshotRow, InferenceRow)
+        models = (PulseResultRow, PulseSignalRow, MarketSnapshotRow, InferenceRow, WhaleFlowRow)
         refs = union(*[select(m.evidence_id).where(m.evidence_id.is_not(None))
                        for m in (AlertRow, BriefSessionRow, MarketBriefRow)])
         if engine.dialect.name == "postgresql":
@@ -55,7 +55,7 @@ def reset_transient():
                 if size > 64 * 1024 * 1024:
                     raise RuntimeError("Protected evidence exceeds 64 MiB; export/restore maintenance required")
                 protected.append(dict(row._mapping))
-            db.execute(text("TRUNCATE pulse_results, pulse_signals, market_snapshots, inference_results, signal_evidence"))
+            db.execute(text("TRUNCATE pulse_results, pulse_signals, market_snapshots, inference_results, whale_flows, signal_evidence"))
             if protected:
                 db.execute(EvidenceRow.__table__.insert(), protected)
             db.commit()

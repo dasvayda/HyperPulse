@@ -19,6 +19,8 @@ type Evidence = {
     positions: { trader_address: string; asset: string; side: string; size_usd: number }[];
     market: Record<string, unknown>; collectors: Record<string, unknown>;
     flows: { wallet: string; asset: string; previous_usd: number; current_usd: number; delta_usd: number; as_of: string }[];
+    flow_capture?: { total_rows: number; included_rows: number; truncated: boolean; summary_truncated: boolean; window_start: string; window_end: string };
+    flow_summary?: { wallet: string; asset: string; net_delta_usd: number; observations: number }[];
     liquidation_coverage: { status: string; scope: string; gap: boolean };
   };
 };
@@ -84,8 +86,10 @@ export default async function EvidencePage({ params, searchParams }: {
           })}{!context.positions.length && <p>No wallet positions recorded in this snapshot.</p>}</div>
         </details>
         <details><summary className="cursor-pointer text-text-primary">Position changes (snapshot changes, not verified fills)</summary>
+          {context.flow_capture ? <p className="mt-3">Latest {context.flow_capture.included_rows} of {context.flow_capture.total_rows} observations shown · {context.flow_capture.window_start} to {context.flow_capture.window_end}. {context.flow_capture.truncated ? "Raw preview is limited; wallet totals below cover the window." : ""} {context.flow_capture.summary_truncated ? "Wallet totals are also limited." : ""}</p> : null}
           <div className="mt-3 space-y-2">{context.flows.map((flow, i) => <p key={i}>{flow.wallet} · {flow.asset} · ${flow.previous_usd} → ${flow.current_usd} · delta ${flow.delta_usd} · {flow.as_of}</p>)}
           {!context.flows.length && <p>No recent position changes recorded.</p>}</div>
+          {context.flow_summary?.length ? <details className="mt-3"><summary className="cursor-pointer text-text-primary">Net position changes by wallet</summary><div className="mt-3 space-y-2">{context.flow_summary.map(row => <p key={`${row.wallet}-${row.asset}`}>{row.wallet} · {row.asset} · net {usd(row.net_delta_usd)} · {row.observations} observations</p>)}</div></details> : null}
         </details>
         <details><summary className="cursor-pointer text-text-primary">Market inputs and source times</summary>
           <pre className="mt-3 whitespace-pre-wrap break-all text-xs">{JSON.stringify({ inputs: evidence.inputs, market: context.market, sources: context.collectors }, null, 2)}</pre>

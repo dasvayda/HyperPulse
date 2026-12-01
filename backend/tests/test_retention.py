@@ -13,7 +13,7 @@ from app.config import settings
 from app.db import Base
 from app.models.orm import (
     AlertRow, BriefSessionRow, EvidenceRow, InferenceRow, MarketBriefRow,
-    MarketSnapshotRow, PaperStrategyRow, PulseResultRow, PulseSignalRow,
+    MarketSnapshotRow, PaperStrategyRow, PulseResultRow, PulseSignalRow, WhaleFlowRow,
 )
 from app.services import evidence, retention
 
@@ -169,10 +169,11 @@ def test_transient_reset_keeps_durable_records(database, monkeypatch):
         db.add(inference("i", NOW))
         db.add(pulse("p", NOW, "drop"))
         db.add(PulseResultRow(signal_id="p", outcome="up"))
+        db.add(WhaleFlowRow(id="flow", trader_address="wallet", asset="BTC", delta_usd=10))
         db.commit()
     maintain_storage.reset_transient()
     with database() as db:
-        for model in (PulseSignalRow, PulseResultRow, InferenceRow, MarketSnapshotRow):
+        for model in (PulseSignalRow, PulseResultRow, InferenceRow, MarketSnapshotRow, WhaleFlowRow):
             assert db.query(model).count() == 0
         assert db.get(EvidenceRow, "keep") is not None
         assert db.get(EvidenceRow, "edition") is not None

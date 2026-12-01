@@ -10,7 +10,7 @@ from sqlalchemy import text
 from app.config import settings
 from app.db import SessionLocal
 from app.models.orm import (MarketSnapshotRow, PaperDecisionRow, PaperEquityRow, PaperFundingPaymentRow,
-                            PaperFundingRateRow, PaperOrderRow, PaperPositionRow, PaperRunStateRow, WhaleFlowRow)
+                            PaperFundingRateRow, PaperOrderRow, PaperPositionRow, PaperRunStateRow)
 from app.services.store import store
 
 
@@ -159,17 +159,22 @@ def run_forward(at=None):
             is_new = db.query(PaperOrderRow).filter_by(strategy_id=strategy.id, bucket=bucket).first() is None
             if is_new:
                 roster = p._daily_roster(db, at)
-                inputs = {"positions": [row.model_dump(mode="json") for row in store.whale_positions],
-                          "market": {a: [{"price": row.mark_price, "funding_rate": row.funding_rate,
-                                          "snapshot_id": row.id, "as_of": aware(row.timestamp).isoformat()}
-                                         for hours in (0, 1, 4) if (row := p._snapshot_at_or_before(db, a, at - timedelta(hours=hours)))] for a in p.ASSETS},
-                          "flow": [{"id": row.id, "wallet": row.trader_address, "asset": row.asset,
-                                    "previous_usd": row.previous_usd, "current_usd": row.current_usd,
-                                    "delta_usd": row.delta_usd, "as_of": aware(row.created_at).isoformat()}
-                                   for row in db.query(WhaleFlowRow).filter(WhaleFlowRow.created_at > at - timedelta(hours=1), WhaleFlowRow.created_at <= at).all()]}
+                roster_addresses = {str(member.get("address", "")).lower() for member in roster}
                 for asset in p.ASSETS:
+                    ranked_flows = p._ranked_flows(db, asset, at)
+                    # Persist only the inputs used by this decision, not the full
+                    # tracked universe and raw hour three times per hourly bucket.
+                    inputs = {"positions": [row.model_dump(mode="json") for row in store.whale_positions
+                                             if row.asset.upper() == asset and row.trader_address.lower() in roster_addresses],
+                              "market": {asset: [{"price": row.mark_price, "funding_rate": row.funding_rate,
+                                                  "snapshot_id": row.id, "as_of": aware(row.timestamp).isoformat()}
+                                                 for hours in (0, 1, 4) if (row := p._snapshot_at_or_before(db, asset, at - timedelta(hours=hours)))]},
+                              "flow": [{"wallet": wallet, "asset": asset, "net_delta_usd": net}
+                                       for wallet, net in ranked_flows],
+                              "flow_window_start": (at - timedelta(seconds=p.CONFIG["flow_window_sec"])).isoformat(),
+                              "flow_window_end": at.isoformat(), "flow_source": "top_wallet_net_snapshot_delta_not_fill"}
                     position, long_pct = p._position_consensus(asset, roster)
-                    flow, flow_pct = p._flow_consensus(db, asset, at)
+                    flow, flow_pct = p._flow_consensus(db, asset, at, ranked=ranked_flows)
                     trend, r1, r4, latest = p._market_trend(db, asset, at)
                     raw, weight, reason = p._raw_decision(position, flow, trend)
                     funding = latest.funding_rate

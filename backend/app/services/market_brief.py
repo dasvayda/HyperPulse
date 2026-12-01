@@ -1050,6 +1050,8 @@ async def generate_market_brief(*, force: bool = False, asset: str | None = None
             snapshot = build_market_brief_snapshot()
             snapshot["rule_market_snapshots"] = {a: {"mark_price": r.mark_price, "funding_rate": r.funding_rate,
                                                     "timestamp": r.timestamp.isoformat()} for a, r in rows.items()}
+            if not want and not force and not _should_refresh(snapshot) and store.market_brief is not None:
+                return store.market_brief
             context = capture_context()
         finally:
             _frozen_snapshots.reset(token)
@@ -1065,9 +1067,6 @@ async def generate_market_brief(*, force: bool = False, asset: str | None = None
         while len(_coin_briefs) > 64:
             _coin_briefs.popitem(last=False)
         return brief
-
-    if not force and not _should_refresh(snapshot) and store.market_brief is not None:
-        return store.market_brief
 
     brief = await _llm_market_brief(snapshot)
     if brief is None:

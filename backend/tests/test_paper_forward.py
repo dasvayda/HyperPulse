@@ -56,6 +56,22 @@ def test_live_mode_ignores_liquidation_failure_and_preserves_v1():
         assert len(db.query(PaperDecisionRow).all()) == 3
 
 
+def test_decisions_store_only_inputs_used_by_their_asset():
+    healthy(AT)
+    assert p.run_paper_portfolio(AT)
+    with SessionLocal() as db:
+        for row in db.query(PaperDecisionRow).all():
+            inputs = json.loads(row.risk_json)["inputs"]
+            assert set(inputs["market"]) == {row.asset}
+            assert all(position["asset"] == row.asset for position in inputs["positions"])
+            if row.asset == "BTC":
+                assert inputs["positions"]
+            assert len(inputs["flow"]) <= p.CONFIG["flow_size"]
+            assert all(flow["asset"] == row.asset for flow in inputs["flow"])
+            assert "net_snapshot_delta" in inputs["flow_source"]
+            assert len(row.risk_json) < 20_000
+
+
 def test_post_signal_price_and_restart_are_idempotent():
     later = signal()
     assert p.get_trades() == []

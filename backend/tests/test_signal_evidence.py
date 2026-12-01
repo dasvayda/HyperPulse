@@ -35,6 +35,17 @@ def test_brief_save_failure_returns_previous_stale_and_no_new_evidence(monkeypat
     assert result.stale and result.evidence_id == previous.evidence_id
 
 
+def test_cached_market_brief_skips_context_history_query(monkeypatch):
+    seed_store()
+    monkeypatch.setattr(settings, "ai_provider", "heuristic")
+    previous = asyncio.run(market_brief.generate_market_brief(force=True))
+    monkeypatch.setattr(market_brief, "_should_refresh", lambda snapshot: False)
+    def unexpected_capture():
+        raise AssertionError("Cached read must not rebuild evidence context")
+    monkeypatch.setattr(evidence, "capture_context", unexpected_capture)
+    assert asyncio.run(market_brief.generate_market_brief()).evidence_id == previous.evidence_id
+
+
 def test_evidence_endpoint_access_missing_and_tampering(monkeypatch):
     from app.main import app
     with SessionLocal() as db:
