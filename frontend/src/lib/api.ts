@@ -137,14 +137,14 @@ export function getRecentSessionBriefs() {
   return fetchApi<{slot_id: string; slot_label: string; published_at: string}[]>("/api/v2/insights/brief/sessions");
 }
 
-export function getPulseScorecard(asset: string, days: number, offset: number, day?: string) {
+export function getPulseScorecard(asset: string, days: number, offset: number, day?: string, timeZone = "UTC") {
   type Status = "hit" | "miss" | "wait" | "pending" | "unavailable";
   return fetchApi<{
     engine: string; total: number; directional_evaluated: number; counts: Record<Status, number>;
     items: { id: string; asset: string; direction: string; status: Status; as_of: string;
       due_at: string; observed_at: string | null; baseline_mark: number; result_mark: number | null;
       evidence_id: string }[];
-  }>(`/api/v2/insights/pulse-scorecard?${new URLSearchParams({asset, days: String(days), offset: String(offset), ...(day ? {day} : {})})}`);
+  }>(`/api/v2/insights/pulse-scorecard?${new URLSearchParams({asset, days: String(days), offset: String(offset), time_zone: timeZone, ...(day ? {day} : {})})}`);
 }
 
 export function getInferences(): Promise<StrategyInference[]> {

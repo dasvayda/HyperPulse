@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -96,10 +97,15 @@ def get_pulse_scorecard(
     offset: int = Query(0, ge=0, le=100_000),
     limit: int = Query(25, ge=1, le=100),
     day: date | None = None,
+    time_zone: str = Query("UTC", max_length=64),
 ) -> dict:
     from app.services.pulse_scorecard import scorecard
 
-    return scorecard(asset.strip().upper() if asset else None, days, offset, limit, day=day)
+    try:
+        ZoneInfo(time_zone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(status_code=422, detail="Unknown time zone")
+    return scorecard(asset.strip().upper() if asset else None, days, offset, limit, day=day, time_zone=time_zone)
 
 
 @router.get("/insights/brief/sessions")
