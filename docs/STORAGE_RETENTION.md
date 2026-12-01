@@ -200,17 +200,24 @@ The operational mount and internal Postgres endpoint are unchanged.
   Existing OpenAI 429 and paper-funding warnings remain unresolved; Telegram
   was not configured in the production pipeline and no test message was sent.
 - All three production services were Online with no pending changes after
-  removing the temporary service. The detached old recovery volume remains
-  available for rollback; automatic approval review rejected its deletion
-  because explicit approval to permanently remove that volume was missing.
-  Deleting it is the only outstanding migration cleanup step. The even older
-  detached `postgres-volume` was already pending deletion before this switch.
+  removing the temporary service. Automatic approval review initially rejected
+  old-volume deletion because explicit approval for permanent removal was
+  missing. The owner subsequently approved deletion of the named recovery
+  volume, and Railway MCP accepted the deletion request. CLI verification
+  shows `postgres-recovery-20261126` detached and `isPendingDeletion: true`,
+  with scheduled removal at `2026-12-03T17:22:58.272Z` (Dec 4, 02:22 KST).
+  It may remain visible during Railway's deletion grace period; it is not an
+  active operational mount. The even older detached `postgres-volume` was
+  already pending deletion before this switch. Only `postgres-clean-20261202`
+  remains an active volume, still 5,000 MB. No further migration cleanup action
+  is pending; physical removal by the platform has not yet completed.
 
-If rollback is needed, stop application writes before reattaching the old
-volume. Its database was intentionally left read-only: explicitly reset
-`default_transaction_read_only` using a writable maintenance connection before
-resuming writes. It contains the pre-cutover state, so reconcile any data
-collected after cutover before returning it to production.
+Do not treat the deletion-pending old volume as a durable rollback copy.
+Recover from the new volume's retained dump if needed, testing the restore
+before cutover and reconciling data collected since the backup. If the old
+volume is explicitly restored during the platform's grace period, its database
+was intentionally left read-only; reset `default_transaction_read_only` using
+a writable maintenance connection only after reconciling the pre-cutover data.
 
 Railway explains its allocated-block metric and fresh-volume reset here:
 https://station.railway.com/questions/inaccurate-data-please-help-7f9bc79e
