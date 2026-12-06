@@ -37,7 +37,12 @@ const SECONDARY_ITEMS = [
   { href: "/settings", label: "Settings", icon: Settings, disabled: true },
 ];
 
-export function Sidebar() {
+function isActive(pathname: string, href: string) {
+  // Ranking highlights only the list, while section links include subpages.
+  return pathname === href || (href !== "/" && href !== "/traders" && pathname.startsWith(`${href}/`));
+}
+
+export function Sidebar({ prefetch }: { prefetch?: boolean }) {
   const pathname = usePathname();
   const mobileMenu = useRef<HTMLDetailsElement>(null);
 
@@ -49,7 +54,7 @@ export function Sidebar() {
       </summary>
       <nav aria-label="Mobile navigation" className="grid grid-cols-2 gap-1 px-3 pb-3">
         {NAV_ITEMS.map(({ href, label }) => (
-          <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}
+          <Link key={href} href={href} prefetch={prefetch} aria-current={isActive(pathname, href) ? "page" : undefined}
             onClick={() => mobileMenu.current?.removeAttribute("open")}
             className="rounded-lg px-3 py-2.5 text-sm text-text-muted aria-[current=page]:text-accent hover:bg-bg-elevated">
             {label}
@@ -59,7 +64,7 @@ export function Sidebar() {
     </details>
     <aside className="fixed left-0 top-0 z-40 hidden h-dvh w-[220px] flex-col border-r border-border bg-bg-surface lg:flex">
       <div className="px-5 py-5 border-b border-border">
-        <Link href="/" className="flex items-center gap-2.5">
+        <Link href="/" prefetch={prefetch} className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center">
             <Activity className="w-4 h-4 text-bg-primary" />
           </div>
@@ -71,18 +76,12 @@ export function Sidebar() {
 
       <nav aria-label="Desktop navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-          // Exact list routes must not steal focus from nested pages:
-          // /traders/[address] is trader detail, not the Ranking menu.
-          const active =
-            href === "/"
-              ? pathname === "/"
-              : href === "/traders"
-                ? pathname === "/traders"
-                : pathname === href || pathname.startsWith(`${href}/`);
+          const active = isActive(pathname, href);
           return (
             <Link
               key={href}
               href={href}
+              prefetch={prefetch}
               aria-current={active ? "page" : undefined}
               className={clsx(
                 "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors relative",
