@@ -761,7 +761,7 @@ export default async function HomePage() {
               View all
             </Link>
           </div>
-          <DataTable className="flex-1 [&>table]:h-full [&_td]:px-3 [&_th]:px-3">
+          <DataTable className="flex-1 [&>table]:h-full">
             <DataTableHead>
               <DataTableHeaderCell>Trader</DataTableHeaderCell>
               <DataTableHeaderCell>Asset</DataTableHeaderCell>
@@ -772,7 +772,7 @@ export default async function HomePage() {
             <DataTableBody>
               {recentAlerts.length === 0 ? (
                 <DataTableRow>
-                  <td colSpan={5} className="px-3 py-5 text-sm text-text-muted">
+                  <td colSpan={5} className="py-5 text-sm text-text-muted">
                     No recent whale alerts.
                   </td>
                 </DataTableRow>
@@ -818,7 +818,7 @@ export default async function HomePage() {
               View all
             </Link>
           </div>
-          <DataTable className="flex-1 [&>table]:h-full [&_td]:px-3 [&_th]:px-3">
+          <DataTable className="flex-1 [&>table]:h-full">
             <DataTableHead>
               <DataTableHeaderCell>Asset</DataTableHeaderCell>
               <DataTableHeaderCell>Price</DataTableHeaderCell>
@@ -827,7 +827,7 @@ export default async function HomePage() {
             </DataTableHead>
             <DataTableBody>
               {topZones.length === 0 ? <DataTableRow>
-                <td colSpan={4} className="px-4 py-5 text-sm text-text-muted">
+                <td colSpan={4} className="py-5 text-sm text-text-muted">
                   Liquidation zone data is unavailable.
                   <Link href="/liquidations#tracked-whale-risk" className="mt-2 block text-accent hover:underline">Check tracked whales near liquidation →</Link>
                 </td>

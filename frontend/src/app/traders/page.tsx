@@ -40,7 +40,7 @@ export default async function RankingPage() {
         }
       />
 
-      <DataTable className="[&>table]:min-w-[50rem] [&>table]:table-fixed [&_td]:px-2 [&_th]:px-2 [&_td:nth-child(n+3)]:text-right [&_td:nth-child(n+3)]:tabular-nums [&_th:nth-child(n+3)]:text-right">
+      <DataTable className="[&>table]:min-w-[50rem] [&>table]:table-fixed [&_td:nth-child(n+3)]:text-right [&_td:nth-child(n+3)]:tabular-nums [&_th:nth-child(n+3)]:text-right">
         <DataTableHead>
           <DataTableHeaderCell className="w-9">#</DataTableHeaderCell>
           <DataTableHeaderCell className="w-32">Trader</DataTableHeaderCell>

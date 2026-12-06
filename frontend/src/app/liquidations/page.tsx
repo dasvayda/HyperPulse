@@ -208,7 +208,7 @@ export default async function LiquidationsPage() {
         </DataTableHead>
         <DataTableBody>
           {zones.length === 0 ? <DataTableRow>
-            <td colSpan={7} className="px-4 py-5 text-sm text-text-muted">
+            <td colSpan={7} className="py-5 text-sm text-text-muted">
               Liquidation zone data is unavailable. Check Closest Tracked Whales above for position-level risk.
             </td>
           </DataTableRow> : null}
@@ -275,7 +275,7 @@ export default async function LiquidationsPage() {
         </DataTableHead>
         <DataTableBody>
           {events.length === 0 ? <DataTableRow>
-            <td colSpan={7} className="px-4 py-5 text-sm text-text-muted">
+            <td colSpan={7} className="py-5 text-sm text-text-muted">
               {!verified || verified.windows["24h"].status === "unavailable" ? "Liquidation feed is offline or not ready. Missing data is not zero activity." : "No verified liquidations observed in these wallets. Partial coverage may miss events."}
             </td>
           </DataTableRow> : null}

@@ -14,7 +14,7 @@ export function DataTable({ children, className }: DataTableProps) {
         className,
       )}
     >
-      <table className="w-full text-sm">{children}</table>
+      <table className="w-full text-sm [&_:is(th,td)]:px-2">{children}</table>
     </div>
   );
 }
@@ -37,7 +37,7 @@ export function DataTableHeaderCell({
   className?: string;
 }) {
   return (
-    <th className={clsx("px-4 py-3 font-medium whitespace-nowrap", className)}>
+    <th className={clsx("py-3 font-medium whitespace-nowrap", className)}>
       {children}
     </th>
   );
@@ -74,7 +74,7 @@ export function DataTableCell({
   className?: string;
 }) {
   return (
-    <td className={clsx("px-4 py-3.5 whitespace-nowrap", className)}>
+    <td className={clsx("py-3.5 whitespace-nowrap", className)}>
       {children}
     </td>
   );
