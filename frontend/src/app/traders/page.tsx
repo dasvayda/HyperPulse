@@ -40,10 +40,10 @@ export default async function RankingPage() {
         }
       />
 
-      <DataTable className="[&_td]:px-2 [&_th]:px-2">
+      <DataTable className="[&>table]:min-w-[50rem] [&>table]:table-fixed [&_td]:px-2 [&_th]:px-2 [&_td:nth-child(n+3)]:text-right [&_td:nth-child(n+3)]:tabular-nums [&_th:nth-child(n+3)]:text-right">
         <DataTableHead>
-          <DataTableHeaderCell>#</DataTableHeaderCell>
-          <DataTableHeaderCell className="w-[1%]">Trader</DataTableHeaderCell>
+          <DataTableHeaderCell className="w-9">#</DataTableHeaderCell>
+          <DataTableHeaderCell className="w-32">Trader</DataTableHeaderCell>
           <DataTableHeaderCell>
             <InfoTooltip label="Open ROI">
               Current open-position ROI (entry vs mark, leverage-scaled). Primary
@@ -59,7 +59,7 @@ export default async function RankingPage() {
           </DataTableHeaderCell>
           <DataTableHeaderCell>Account Value</DataTableHeaderCell>
           {pnlPeriods.map(([period, label]) => (
-            <DataTableHeaderCell key={period} className="text-right">{label}</DataTableHeaderCell>
+            <DataTableHeaderCell key={period}>{label}</DataTableHeaderCell>
           ))}
         </DataTableHead>
         <DataTableBody>
@@ -71,7 +71,7 @@ export default async function RankingPage() {
               <DataTableCell>
                 <Link
                   href={`/traders/${encodeURIComponent(rank.address)}`}
-                  className="flex max-w-32 flex-col"
+                  className="flex flex-col"
                 >
                   <span className="truncate text-accent hover:underline font-medium" title={rank.alias}>
                     {rank.alias}
@@ -128,7 +128,7 @@ export default async function RankingPage() {
               {pnlPeriods.map(([period]) => {
                 const pnl = rank.pnl_windows?.[period];
                 return (
-                  <DataTableCell key={period} className="text-right tabular-nums">
+                  <DataTableCell key={period}>
                     <span className={pnl == null || pnl === 0 ? "text-text-muted" : pnl > 0 ? "text-positive" : "text-negative"}>
                       {pnl == null ? <span aria-label="Unavailable">—</span> : `${pnl > 0 ? "+" : ""}${formatUsd(pnl)}`}
                     </span>
