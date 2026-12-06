@@ -52,7 +52,10 @@ export function DataFreshnessIndicator() {
 
   if (!freshness) return null;
   const { text, stale } = labelFor(freshness.last_collect_at);
-  const failed = Object.entries(freshness.collectors ?? {}).filter(([, state]) => state.status !== "ok");
+  // The market-wide liquidation feed is not configured. Surface watched-feed outages separately.
+  const failed = Object.entries(freshness.collectors ?? {}).filter(([name, state]) =>
+    name !== "liquidations" && state.status !== "ok");
+  const labels: Record<string, string> = { status_check: "status unavailable", watched_liquidations: "watched liquidation feed" };
   const degraded = failed.length > 0;
   return (
     <span
@@ -67,7 +70,7 @@ export function DataFreshnessIndicator() {
           : "Waiting for the first successful collector run"
       }
     >
-      {freshness.collector_enabled ? degraded ? `Data incomplete · ${failed.map(([name]) => name.replace("status_check", "status unavailable")).join(", ")}` : text : "Collector paused"}
+      {freshness.collector_enabled ? degraded ? `Data incomplete · ${failed.map(([name]) => labels[name] ?? name).join(", ")}` : text : "Collector paused"}
     </span>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/DataTable";
 import { Badge } from "@/components/ui/Badge";
 import { SparkBarBackground } from "@/components/ui/SparkBar";
+import { largeLiquidationStatus } from "@/lib/liquidation-sample";
 import {
   getLiquidationZones,
   getLiquidationEvents,
@@ -39,12 +40,14 @@ export default async function LiquidationsPage() {
   const events = pipeline.data_source === "mock" ? legacyEvents.map(event => ({ ...event, wallet: null })) : (verified?.recent_events ?? []).map(event => ({
     ...event, timestamp: event.event_at,
   }));
+  const largeFills = verified?.large_fills ?? [];
+  const coverage = largeLiquidationStatus(verified);
 
   return (
     <DashboardLayout>
       <PageHeader
         title="Liquidation Radar"
-        description="Monitor liquidation clusters and squeeze risk across Hyperliquid markets"
+        description="See large liquidation fills and track open positions close to liquidation."
         actions={
           <span className="text-xs text-text-dim border border-border rounded-full px-3 py-1">
             Data source: {pipeline.data_source}
@@ -52,12 +55,40 @@ export default async function LiquidationsPage() {
         }
       />
 
-      <section id="watched-liquidations" className="mb-5 scroll-mt-6 rounded-xl border border-border bg-bg-surface p-4 text-sm text-text-muted">
-        <h2 className="text-text-primary">Watched wallet liquidations</h2>
-        <p>{verified?.wallets.length ?? 0} fixed wallets · actual liquidation fills from Hyperliquid.</p>
-        <p>This sample does not measure market-wide liquidations. Partial windows show only observed fills; missing coverage is not zero activity.</p>
-        <p>Coverage restarts after a disconnect or roster change. A full 24h window needs 24 uninterrupted hours.</p>
+      <section id="large-liquidations" className="mb-6 scroll-mt-6 rounded-xl border border-border bg-bg-surface p-4">
+        <h2 className="text-base font-semibold text-text-primary">Large liquidation fills · 24h</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          {verified?.wallets.length || "No"} watched wallets · {coverage}
+          {verified?.large_fill_min_usd ? ` · ${formatUsd(verified.large_fill_min_usd)} per fill or more` : ""}
+        </p>
+        {largeFills.length ? <ul className="mt-3 divide-y divide-border-subtle">
+          {largeFills.map(fill => <li key={fill.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <AssetIcon asset={fill.asset} />
+              <Badge variant={fill.side}>{fill.side === "long" ? "Long liquidated" : "Short liquidated"}</Badge>
+              <span className="font-semibold tabular-nums text-text-primary">{formatUsd(fill.size_usd)}</span>
+              <span className="text-sm text-text-muted">at {formatPrice(fill.price, fill.asset)}</span>
+            </div>
+            <div className="flex items-center gap-3 text-sm text-text-muted">
+              <time dateTime={fill.event_at} title={fill.event_at}>{formatTimeAgo(fill.event_at)}</time>
+              <Link href={getExplorerTxUrl(fill.tx_hash)} target="_blank" rel="noreferrer" className="text-accent underline-offset-2 hover:underline">View transaction</Link>
+            </div>
+          </li>)}
+        </ul> : <p className="mt-3 text-sm text-text-muted">
+          {coverage === "Feed unavailable" ? "Watched wallet feed is offline or still connecting." : "No large fills observed in this wallet sample."}
+        </p>}
+        <p className="mt-3 text-xs text-text-muted">Market-wide liquidation data is unavailable.</p>
       </section>
+
+      <details id="watched-liquidations" className="mb-5 scroll-mt-6 rounded-xl border border-border bg-bg-surface p-4 text-sm text-text-muted">
+        <summary className="cursor-pointer text-text-primary">Watched wallet totals · 1h / 4h / 24h</summary>
+        <p className="mt-3">Partial windows show observed fills only. Coverage restarts after a disconnect or roster change.</p>
+        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {(["1h", "4h", "24h"] as const).map(window => (
+            <WatchedLiquidationCard key={window} sample={verified} window={window} />
+          ))}
+        </div>
+      </details>
 
       <details className="mb-5 rounded-xl border border-border bg-bg-surface p-4 text-sm text-text-muted">
         <summary className="cursor-pointer text-text-primary">Where these risk levels come from</summary>
@@ -67,12 +98,6 @@ export default async function LiquidationsPage() {
           <p>Estimates use position entry and leverage; cross-margin collateral and other positions can change the actual liquidation price. Stale observations and estimates already behind the mark are excluded. LIQ WATCH alerts never use these estimates.</p>
         </div>
       </details>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        {(["1h", "4h", "24h"] as const).map(window => (
-          <WatchedLiquidationCard key={window} sample={verified} window={window} />
-        ))}
-      </div>
 
       <div id="tracked-whale-risk" className="mb-10 scroll-mt-6">
         <div className="flex items-center justify-between mb-4">
@@ -236,7 +261,7 @@ export default async function LiquidationsPage() {
       </DataTable>
 
       <h2 className="text-base font-semibold text-text-primary mb-4">
-        Recent Watched Liquidations · 24h
+        {pipeline.data_source === "mock" ? "Example Liquidations" : "Recent Watched Liquidations · 24h"}
       </h2>
       <DataTable>
         <DataTableHead>
@@ -264,7 +289,7 @@ export default async function LiquidationsPage() {
               </DataTableCell>
               <DataTableCell>
                 <Badge variant={event.side}>
-                  {event.side.toUpperCase()}
+                  {event.side === "long" ? "Long liquidated" : "Short liquidated"}
                 </Badge>
               </DataTableCell>
               <DataTableCell className="font-medium">

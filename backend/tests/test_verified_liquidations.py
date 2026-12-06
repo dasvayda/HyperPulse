@@ -48,7 +48,6 @@ def test_fill_direction_notional_and_duplicate(method):
     {"px": "nan"}, {"px": True}, {"sz": "inf"}, {"sz": "4"}, {"px": "0"}, {"side": "B"},
     {"startPosition": "0"}, {"tid": True}, {"time": -1}, {"hash": "bad"},
     {"liquidation": {"markPx": 99, "method": "market"}},
-    {"liquidation": {"liquidatedUser": "0x" + "c" * 40, "markPx": 99, "method": "market"}},
 ])
 def test_ambiguous_or_invalid_fills_quarantined(changes):
     assert service.ingest(WALLET, [fill(**changes)]) == (0, 1)
@@ -61,6 +60,28 @@ def test_ordinary_trade_is_not_a_liquidation():
     raw = fill()
     del raw["liquidation"]
     assert service.ingest(WALLET, [raw]) == (0, 0)
+
+
+def test_counterparty_fill_is_ignored_without_quarantine_or_stream_gap():
+    counterparty = fill(liquidation={"liquidatedUser": "0x" + "c" * 40,
+                                     "markPx": 99, "method": "market"})
+    assert service.ingest(WALLET, [counterparty, fill()]) == (1, 0)
+    with SessionLocal() as db:
+        assert db.query(LiquidationQuarantineRow).count() == 0
+
+
+def test_largest_fills_use_full_window_even_outside_recent_list(monkeypatch):
+    now = service.utcnow()
+    monkeypatch.setattr(service, "utcnow", lambda: now)
+    earlier = int((now - timedelta(hours=2)).timestamp() * 1000)
+    large = fill(tid=1000, time=earlier, px="500000")
+    bigger = fill(tid=1001, time=earlier, px="600000")
+    older = fill(tid=1002, time=int((now - timedelta(hours=25)).timestamp() * 1000), px="800000")
+    assert service.ingest(WALLET, [large, bigger, older, *(fill(tid=i) for i in range(50))]) == (53, 0)
+    result = service.window_summary()
+    assert result["large_fill_min_usd"] == 1_000_000
+    assert [event["size_usd"] for event in result["large_fills"]] == [1_200_000, 1_000_000]
+    assert all(event["size_usd"] == 200 for event in result["recent_events"])
 
 
 def test_coverage_zero_null_gaps_restart_and_roster(monkeypatch):

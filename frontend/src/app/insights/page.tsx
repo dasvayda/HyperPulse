@@ -67,7 +67,7 @@ export default async function InsightsPage({ searchParams }: InsightsPageProps) 
           <p>Evidence cards show the signals used for each rule. Their confidence measures agreement between rules. The Market Brief uses AI wording when available and a template when it falls back; its source and time are shown below the brief.</p>
           <p>Smart is the 15 largest tracked accounts sorted by historical score. Open their wallets in Smart Money to check current positions and losses before following the direction.</p>
           <Link href="/rankings" className="inline-block text-accent hover:underline">Check Smart Money wallets →</Link>
-          <p>Verified liquidation totals are currently unavailable. Public recent trades cannot establish that a trade was a liquidation; do not use the displayed liquidation totals as confirmed market pressure.</p>
+          <p>Market-wide liquidation totals are unavailable. <Link href="/liquidations#large-liquidations" className="text-accent hover:underline">See verified fills from watched wallets.</Link></p>
         </div>
       </details>
 

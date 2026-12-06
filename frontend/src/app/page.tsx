@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { WatchedLiquidationCard } from "@/components/ui/WatchedLiquidationCard";
+import { LargeLiquidationCard, WatchedLiquidationCard } from "@/components/ui/WatchedLiquidationCard";
 import { SessionBriefCard } from "@/components/ui/SessionBriefCard";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
@@ -198,7 +198,7 @@ export default async function HomePage() {
           ? `${top3LongPct.toFixed(0)}% long · ${top3Used.join("/")}`
           : `${top3LongPct.toFixed(0)}% long / ${top3ShortPct.toFixed(0)}% short · ${top3Used.join("/")}`;
 
-  const liquidationUnavailable = pipeline.data_source === "live" && pipeline.collectors?.liquidations?.status !== "ok";
+  const liquidationUnavailable = pipeline.data_source !== "mock" && pipeline.collectors?.liquidations?.status !== "ok";
 
   return (
     <DashboardLayout contentClassName="home-readable">
@@ -239,7 +239,7 @@ export default async function HomePage() {
             top3Bias === "LONG" ? true : top3Bias === "SHORT" ? false : undefined
           }
         />
-        <WatchedLiquidationCard sample={liquidationSample} window="1h" />
+        <LargeLiquidationCard sample={liquidationSample} />
         <Suspense fallback={<StatCard label="Fear & Greed" value="—" change="Loading CMC data…" />}>
           <FearGreedCard />
         </Suspense>
@@ -470,7 +470,7 @@ export default async function HomePage() {
                       className="flex flex-col gap-1 w-[108px]"
                       title={
                         liquidationUnavailable
-                          ? "Verified liquidation data unavailable"
+                          ? "Market-wide liquidation data unavailable"
                           : liqTotal > 0
                           ? `24h liq · long ${formatUsd(liqLong)} (${liqLongPct.toFixed(0)}%) / short ${formatUsd(liqShort)} (${liqShortPct.toFixed(0)}%)`
                           : "No liquidations in the last 24h"
@@ -894,14 +894,14 @@ export default async function HomePage() {
               <div className="flex justify-between">
                 <dt>Last liquidation</dt>
                 <dd>
-                  {market.last_liquidation_at
+                  {liquidationUnavailable ? "Unavailable" : market.last_liquidation_at
                     ? formatTimeAgo(market.last_liquidation_at)
                     : "—"}
                 </dd>
               </div>
               <div className="flex justify-between">
                 <dt>Liquidations (24h)</dt>
-                <dd>{market.liquidation_events_24h}</dd>
+                <dd>{liquidationUnavailable ? "Unavailable" : market.liquidation_events_24h}</dd>
               </div>
               <div className="flex justify-between">
                 <dt>Source</dt>

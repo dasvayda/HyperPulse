@@ -8,16 +8,27 @@ export interface LiquidationWindow {
   events: number;
 }
 
+interface WatchedLiquidationFill {
+  id: string; wallet: string; asset: string; side: "long" | "short";
+  size_usd: number; price: number; event_at: string; tx_hash: string;
+}
+
 export interface WatchedLiquidations {
   scope: "watched_wallets";
   source: string;
   wallets: string[];
   as_of: string;
   windows: Record<"1h" | "4h" | "24h", LiquidationWindow>;
-  recent_events: {
-    id: string; wallet: string; asset: string; side: "long" | "short";
-    size_usd: number; price: number; event_at: string; tx_hash: string;
-  }[];
+  recent_events: WatchedLiquidationFill[];
+  large_fills?: WatchedLiquidationFill[];
+  large_fill_min_usd?: number;
+}
+
+export function largeLiquidationStatus(sample: WatchedLiquidations | null) {
+  const coverage = sample?.windows["24h"];
+  if (!sample?.large_fills || !coverage || coverage.status === "unavailable") return "Feed unavailable";
+  if (coverage.status === "partial" || coverage.gap) return "Partial coverage";
+  return "Full sample coverage";
 }
 
 export function sampleAmounts(window?: LiquidationWindow) {

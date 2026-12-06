@@ -11,6 +11,8 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models.orm import LiquidationCoverageRow, LiquidationQuarantineRow, VerifiedLiquidationRow
 
+LARGE_FILL_MIN_USD = 1_000_000
+
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -75,6 +77,11 @@ def ingest(wallet: str, fills: list[dict]) -> tuple[int, int]:
                 continue
             if "liquidation" not in fill:
                 continue
+            marker = fill["liquidation"]
+            liquidated = str(marker.get("liquidatedUser", "")).lower() if isinstance(marker, dict) else ""
+            if re.fullmatch(r"0x[0-9a-f]{40}", liquidated) and liquidated != wallet.lower():
+                # The wallet received this fill as the counterparty, not the liquidated trader.
+                continue
             row = normalize_fill(wallet, fill)
             if row is None:
                 rejected += 1
@@ -119,7 +126,14 @@ def coverage_touch(key: str, *, end: str | None = None):
             db.commit()
 
 
-def summary(hours: int = 1) -> dict:
+def _public_fill(row: VerifiedLiquidationRow) -> dict:
+    return {"id": row.id, "wallet": row.wallet, "asset": row.asset, "side": row.side,
+            "price": row.price, "size_usd": row.size_usd, "event_at": aware(row.event_at).isoformat(),
+            "received_at": aware(row.received_at).isoformat(), "source": "hyperliquid.userFills",
+            "tx_hash": json.loads(row.raw_json)["fill"]["hash"]}
+
+
+def summary(hours: int = 1, *, include_large: bool = False) -> dict:
     now = utcnow()
     cutoff = now - timedelta(hours=hours)
     try:
@@ -141,16 +155,15 @@ def summary(hours: int = 1) -> dict:
         observed_short = sum(r.size_usd for r in rows if r.side == "short")
         active = any(r.ended_at is None and aware(r.last_seen_at) >= now - timedelta(seconds=30) and json.loads(r.roster_json) == roster for r in intervals)
         complete = bool(roster) and active and cursor >= now - timedelta(seconds=30)
+        large = sorted((r for r in rows if r.size_usd >= LARGE_FILL_MIN_USD),
+                       key=lambda r: (r.size_usd, r.event_at, r.id), reverse=True)[:5] if include_large else []
         return {"source": "hyperliquid.userFills", "scope": "watched_wallets", "status": "ok" if complete else "partial" if active else "unavailable",
                 "wallets": roster, "window_hours": hours, "as_of": now.isoformat(), "gap": not complete,
                 "long_usd": observed_long if complete else None, "short_usd": observed_short if complete else None,
                 "observed_long_usd": observed_long, "observed_short_usd": observed_short,
                 "events": len(rows), "market_coverage": "unavailable", "paper_compatible": False,
-                "recent_events": [{"id": r.id, "wallet": r.wallet, "asset": r.asset, "side": r.side,
-                                   "price": r.price, "size_usd": r.size_usd, "event_at": aware(r.event_at).isoformat(),
-                                   "received_at": aware(r.received_at).isoformat(),
-                                   "source": "hyperliquid.userFills", "tx_hash": json.loads(r.raw_json)["fill"]["hash"],
-                                   "fill": json.loads(r.raw_json)["fill"]}
+                "large_fills": [_public_fill(r) for r in large],
+                "recent_events": [{**_public_fill(r), "fill": json.loads(r.raw_json)["fill"]}
                                   for r in sorted(rows, key=lambda r: r.event_at, reverse=True)[:50]],
                 "intervals": [{"started_at": aware(r.started_at).isoformat(), "last_seen_at": aware(r.last_seen_at).isoformat(),
                                "ended_at": aware(r.ended_at).isoformat() if r.ended_at else None, "reason": r.reason} for r in intervals]}
@@ -161,7 +174,7 @@ def window_summary() -> dict:
     recent = []
     wallets = []
     for hours in (1, 4, 24):
-        result = summary(hours)
+        result = summary(hours, include_large=hours == 24)
         wallets = result["wallets"]
         windows[f"{hours}h"] = {key: result[key] for key in (
             "status", "gap", "long_usd", "short_usd", "observed_long_usd", "observed_short_usd", "events",
@@ -170,4 +183,5 @@ def window_summary() -> dict:
             recent = [{key: value for key, value in event.items() if key != "fill"}
                       for event in result["recent_events"]]
     return {"scope": "watched_wallets", "source": "hyperliquid.userFills", "wallets": wallets,
-            "as_of": utcnow().isoformat(), "windows": windows, "recent_events": recent}
+            "as_of": utcnow().isoformat(), "windows": windows, "recent_events": recent,
+            "large_fills": result["large_fills"], "large_fill_min_usd": LARGE_FILL_MIN_USD}
