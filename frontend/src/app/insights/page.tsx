@@ -121,7 +121,7 @@ export default async function InsightsPage({ searchParams }: InsightsPageProps) 
         )}
       </div>
 
-      <div className="mb-10">
+      <div id="cohort-heatmap" className="mb-10 scroll-mt-24">
         <CohortHeatmap data={heatmap} />
       </div>
 
