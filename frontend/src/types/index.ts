@@ -304,6 +304,7 @@ export interface SmartMoneyRank {
   momentum_score: number;
   consistency_score: number;
   sparkline: number[];
+  pnl_windows?: { day: number | null; week: number | null; month: number | null };
 }
 
 export interface PerformanceRankingResponse {

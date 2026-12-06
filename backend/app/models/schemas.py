@@ -72,6 +72,12 @@ class WhaleAlert(BaseModel):
     priority_reduction: bool = False
 
 
+class PeriodPnl(BaseModel):
+    day: float | None = None
+    week: float | None = None
+    month: float | None = None
+
+
 class TraderProfile(BaseModel):
     address: str
     alias: str
@@ -87,6 +93,7 @@ class TraderProfile(BaseModel):
     strategy_tags: list[str]
     risk_score: float = Field(ge=0, le=100)
     sparkline: list[float]
+    pnl_windows: PeriodPnl = Field(default_factory=PeriodPnl)
 
 
 class WhalePosition(BaseModel):
@@ -358,6 +365,7 @@ class SmartMoneyRank(BaseModel):
     momentum_score: float
     consistency_score: float
     sparkline: list[float]
+    pnl_windows: PeriodPnl = Field(default_factory=PeriodPnl)
 
 
 class PerformanceRankingResponse(BaseModel):

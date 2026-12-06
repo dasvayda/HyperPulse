@@ -278,6 +278,7 @@ class StateStore:
                 row.strategy_tags = json.dumps(trader.strategy_tags)
                 row.risk_score = trader.risk_score
                 row.sparkline = json.dumps(trader.sparkline)
+                row.pnl_windows_json = trader.pnl_windows.model_dump_json()
                 row.smart_money_score = scores.get(trader.address, 0.0)
                 row.updated_at = _utcnow()
             db.commit()
@@ -823,6 +824,7 @@ class StateStore:
             strategy_tags=json.loads(row.strategy_tags or "[]"),
             risk_score=row.risk_score,
             sparkline=json.loads(row.sparkline or "[]"),
+            pnl_windows=json.loads(row.pnl_windows_json or "{}"),
         )
 
     @staticmethod

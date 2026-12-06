@@ -177,6 +177,7 @@ def run_ranking_pipeline() -> list[SmartMoneyRank]:
                 momentum_score=momentum,
                 consistency_score=consistency,
                 sparkline=trader.sparkline,
+                pnl_windows=trader.pnl_windows,
             )
         )
 

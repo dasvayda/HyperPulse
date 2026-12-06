@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import logging
+from math import isfinite
 import statistics
 from typing import Any
 
 from app.collectors.hyperliquid_client import stats as hl_stats
 from app.config import settings
-from app.models.schemas import TraderProfile
+from app.models.schemas import PeriodPnl, TraderProfile
 from app.services.store import store
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,18 @@ def _sparkline_from_windows(windows: dict[str, dict]) -> list[float]:
         except Exception:
             continue
     return values
+
+
+def _period_pnl(windows: dict[str, dict]) -> PeriodPnl:
+    values: dict[str, float] = {}
+    for period in ("day", "week", "month"):
+        try:
+            value = float(windows.get(period, {}).get("pnl"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if isfinite(value):
+            values[period] = value
+    return PeriodPnl(**values)
 
 
 def _risk_from_windows(windows: dict[str, dict]) -> float:
@@ -188,6 +201,7 @@ async def collect_top_traders() -> list[TraderProfile]:
             strategy_tags=[],
             risk_score=risk_score,
             sparkline=sparkline or [0.0] * 4,
+            pnl_windows=_period_pnl(windows),
         )
         traders.append(trader)
 

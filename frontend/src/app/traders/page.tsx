@@ -11,7 +11,6 @@ import {
   TrendValue,
 } from "@/components/ui/DataTable";
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
-import { WindowPnlBars } from "@/components/ui/SparkBar";
 import {
   getPerformanceRankings,
   getPipelineStatus,
@@ -19,6 +18,8 @@ import {
 } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
+
+const pnlPeriods = [["day", "Day PnL"], ["week", "Week PnL"], ["month", "Month PnL"]] as const;
 
 export default async function RankingPage() {
   const [performance, pipeline] = await Promise.all([
@@ -39,10 +40,10 @@ export default async function RankingPage() {
         }
       />
 
-      <DataTable>
+      <DataTable className="[&_td]:px-2 [&_th]:px-2">
         <DataTableHead>
           <DataTableHeaderCell>#</DataTableHeaderCell>
-          <DataTableHeaderCell>Trader</DataTableHeaderCell>
+          <DataTableHeaderCell className="w-[1%]">Trader</DataTableHeaderCell>
           <DataTableHeaderCell>
             <InfoTooltip label="Open ROI">
               Current open-position ROI (entry vs mark, leverage-scaled). Primary
@@ -57,13 +58,9 @@ export default async function RankingPage() {
             </InfoTooltip>
           </DataTableHeaderCell>
           <DataTableHeaderCell>Account Value</DataTableHeaderCell>
-          <DataTableHeaderCell>
-            <InfoTooltip label="D / W / M">
-              Day, Week, Month PnL from the Hyperliquid leaderboard — not an
-              equity curve. Green = profit in that window, red = loss. Bar height
-              compares those three only (all-time is the All-time PnL column).
-            </InfoTooltip>
-          </DataTableHeaderCell>
+          {pnlPeriods.map(([period, label]) => (
+            <DataTableHeaderCell key={period} className="text-right">{label}</DataTableHeaderCell>
+          ))}
         </DataTableHead>
         <DataTableBody>
           {items.map((rank) => (
@@ -74,9 +71,9 @@ export default async function RankingPage() {
               <DataTableCell>
                 <Link
                   href={`/traders/${encodeURIComponent(rank.address)}`}
-                  className="flex flex-col"
+                  className="flex max-w-32 flex-col"
                 >
-                  <span className="text-accent hover:underline font-medium">
+                  <span className="truncate text-accent hover:underline font-medium" title={rank.alias}>
                     {rank.alias}
                   </span>
                   <span className="text-xs text-text-dim font-mono">
@@ -128,9 +125,16 @@ export default async function RankingPage() {
                   ? formatUsd(rank.account_value_usd)
                   : "—"}
               </DataTableCell>
-              <DataTableCell>
-                <WindowPnlBars values={rank.sparkline} />
-              </DataTableCell>
+              {pnlPeriods.map(([period]) => {
+                const pnl = rank.pnl_windows?.[period];
+                return (
+                  <DataTableCell key={period} className="text-right tabular-nums">
+                    <span className={pnl == null || pnl === 0 ? "text-text-muted" : pnl > 0 ? "text-positive" : "text-negative"}>
+                      {pnl == null ? <span aria-label="Unavailable">—</span> : `${pnl > 0 ? "+" : ""}${formatUsd(pnl)}`}
+                    </span>
+                  </DataTableCell>
+                );
+              })}
             </DataTableRow>
           ))}
         </DataTableBody>

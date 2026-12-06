@@ -88,6 +88,7 @@ class TraderRow(Base):
     strategy_tags: Mapped[str] = mapped_column(Text, default="[]")
     risk_score: Mapped[float] = mapped_column(Float, default=0.0)
     sparkline: Mapped[str] = mapped_column(Text, default="[]")
+    pnl_windows_json: Mapped[str | None] = mapped_column(Text)
     smart_money_score: Mapped[float] = mapped_column(Float, default=0.0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

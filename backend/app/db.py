@@ -31,6 +31,8 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     with engine.begin() as conn:
+        if "pnl_windows_json" not in {c["name"] for c in inspect(conn).get_columns("traders")}:
+            conn.execute(text("ALTER TABLE traders ADD COLUMN pnl_windows_json TEXT"))
         if "comparison_json" not in {c["name"] for c in inspect(conn).get_columns("brief_sessions")}:
             conn.execute(text("ALTER TABLE brief_sessions ADD COLUMN comparison_json TEXT"))
         if "evidence_id" not in {c["name"] for c in inspect(conn).get_columns("pulse_signals")}:

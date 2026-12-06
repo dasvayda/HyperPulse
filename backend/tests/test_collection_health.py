@@ -7,6 +7,40 @@ from app.services.store import store
 from tests.conftest import NOW
 
 
+def test_trader_pnl_windows_keep_their_names_when_day_is_missing(monkeypatch):
+    from app.collectors.traders import collect_top_traders
+    from app.db import SessionLocal
+    from app.models.orm import TraderRow
+
+    address = "0x" + "bd" * 20
+
+    async def leaderboard(_endpoint):
+        return {"leaderboardRows": [{"ethAddress": address, "windowPerformances": [
+            ["week", {"pnl": "-1250"}],
+            ["month", {"pnl": "0"}],
+            ["allTime", {"pnl": "6000", "accountValueHistory": [[0, "45000"]]}],
+        ]}]}
+
+    monkeypatch.setattr("app.collectors.traders.hl_stats", leaderboard)
+    monkeypatch.setattr(settings, "use_mock_data", False)
+    monkeypatch.setattr(store, "traders", [])
+    monkeypatch.setattr(store, "collectors", {})
+    monkeypatch.setattr(store, "refresh_dashboard", lambda: None)
+
+    try:
+        trader, = asyncio.run(collect_top_traders())
+        assert trader.sparkline == [45000]
+        with SessionLocal() as db:
+            row = db.get(TraderRow, address)
+            assert store._trader_from_row(row).pnl_windows.model_dump() == {
+                "day": None, "week": -1250, "month": 0,
+            }
+    finally:
+        with SessionLocal() as db:
+            db.query(TraderRow).filter_by(address=address).delete()
+            db.commit()
+
+
 def test_failed_market_fetch_preserves_last_success_and_marks_degraded(monkeypatch):
     monkeypatch.setattr(settings, "use_mock_data", False)
     monkeypatch.setattr(settings, "collector_enabled", True)
