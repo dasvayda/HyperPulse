@@ -877,10 +877,12 @@ export default async function HomePage() {
               Hyperliquid Market Status
             </h3>
             <dl className="space-y-1 text-xs text-text-muted">
-              <div className="flex justify-between">
-                <dt>Top asset</dt>
-                <dd className="text-text-primary">
-                  {market.top_asset ?? stats.top_asset}
+              <div className="flex justify-between gap-3">
+                <dt>Top asset by 24h volume</dt>
+                <dd className="text-right text-text-primary tabular-nums">
+                  {market.top_asset && market.top_asset_volume_usd != null
+                    ? `${market.top_asset} · ${formatUsd(market.top_asset_volume_usd)}`
+                    : "Unavailable"}
                 </dd>
               </div>
               <div className="flex justify-between">

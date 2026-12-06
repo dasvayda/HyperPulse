@@ -509,6 +509,7 @@ class ReadinessStatus(BaseModel):
 
 class MarketStatus(BaseModel):
     top_asset: str | None = None
+    top_asset_volume_usd: float | None = None
     last_snapshot_at: datetime | None
     last_liquidation_at: datetime | None
     liquidation_events_24h: int

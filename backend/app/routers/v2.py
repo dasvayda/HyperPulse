@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, datetime, timedelta, timezone
+from math import isfinite
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -279,9 +280,20 @@ def market_status() -> MarketStatus:
 
     db: Session = SessionLocal()
     try:
+        # All markets in a collection batch share a timestamp.
+        latest_timestamp = (
+            db.query(MarketSnapshotRow.timestamp)
+            .order_by(MarketSnapshotRow.timestamp.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
         last_snapshot = (
             db.query(MarketSnapshotRow)
-            .order_by(MarketSnapshotRow.timestamp.desc())
+            .filter(MarketSnapshotRow.timestamp == latest_timestamp)
+            .order_by(
+                MarketSnapshotRow.day_volume_usd.desc().nulls_last(),
+                MarketSnapshotRow.asset.asc(),
+            )
             .first()
         )
         last_liq = (
@@ -293,11 +305,13 @@ def market_status() -> MarketStatus:
         db.close()
 
     has_live = last_snapshot is not None or last_liq is not None
-    top_asset = last_snapshot.asset if last_snapshot is not None else None
+    volume = last_snapshot.day_volume_usd if last_snapshot is not None else None
+    has_volume = volume is not None and isfinite(volume) and volume > 0
     liq_24h_events = int(w24.get("events") or 0)
 
     return MarketStatus(
-        top_asset=top_asset,
+        top_asset=last_snapshot.asset if last_snapshot is not None and has_volume else None,
+        top_asset_volume_usd=volume if has_volume else None,
         last_snapshot_at=last_snapshot.timestamp if last_snapshot else None,
         last_liquidation_at=last_liq.timestamp if last_liq else None,
         liquidation_events_24h=liq_24h_events,

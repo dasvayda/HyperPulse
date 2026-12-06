@@ -1,5 +1,5 @@
 """HTTP contract checks on the real app/router/middleware, no live lifespan."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -54,6 +54,40 @@ def test_status_serializes_stage_health_without_exception_message(client):
     assert stage["status"] == "error" and stage["error_type"] == "TimeoutError"
     assert stage["duration_ms"] == 12.34 and stage["consecutive_failures"] == 1
     assert "integration-fake-token" not in response.text
+
+
+def test_market_status_reports_volume_leader_from_latest_batch(client):
+    from app.db import SessionLocal
+    from app.models.orm import MarketSnapshotRow
+
+    latest = datetime(2090, 1, 1, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        rows = [
+            MarketSnapshotRow(asset=asset, mark_price=1, timestamp=ts, day_volume_usd=volume)
+            for asset, ts, volume in (
+                ("XTEN", latest, 100), ("BTC", latest, 900),
+                ("ETH", latest - timedelta(minutes=1), 2000),
+            )
+        ]
+        db.add_all(rows)
+        db.commit()
+        try:
+            response = client.get("/api/v2/market/status")
+            assert response.status_code == 200
+            assert response.json()["top_asset"] == "BTC"
+            assert response.json()["top_asset_volume_usd"] == 900
+
+            rows[0].day_volume_usd = rows[1].day_volume_usd = 0
+            db.commit()
+            response = client.get("/api/v2/market/status")
+            assert response.status_code == 200
+            assert response.json()["top_asset"] is None
+            assert response.json()["top_asset_volume_usd"] is None
+            assert response.json()["last_snapshot_at"] is not None
+        finally:
+            for row in rows:
+                db.delete(row)
+            db.commit()
 
 
 @pytest.mark.parametrize("token", [None, "wrong-token"])

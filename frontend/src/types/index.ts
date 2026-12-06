@@ -401,6 +401,7 @@ export interface PipelineStatus {
 
 export interface MarketStatus {
   top_asset: string | null;
+  top_asset_volume_usd?: number | null;
   last_snapshot_at: string | null;
   last_liquidation_at: string | null;
   liquidation_events_24h: number;

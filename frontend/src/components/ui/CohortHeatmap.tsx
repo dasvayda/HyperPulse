@@ -42,9 +42,9 @@ function Row({ row }: { row: CohortBiasAsset }) {
             </span>
           )}
         </p>
-        <p className="text-[10px] text-text-dim truncate">
+        <p className="text-[10px] text-text-muted">
           {row.whale_oi_pct != null
-            ? `${row.whale_oi_pct.toFixed(1)}% of OI`
+            ? `${row.whale_oi_pct.toFixed(1)}% of Open Interest`
             : formatUsd(row.smart_notional_usd + row.rest_notional_usd)}
         </p>
       </div>
@@ -74,6 +74,8 @@ export function CohortHeatmap({ data, className = "" }: CohortHeatmapProps) {
         Long share by position value — green long-heavy, red short-heavy, grey balanced.
         &quot;Thin&quot; names sit outside the volume majors, so whale size moves
         them more.
+        Open Interest is the value of futures contracts still open. The percentage
+        under each coin compares tracked whale position value with that coin&apos;s total Open Interest.
       </p>
 
       {rows.length === 0 ? (
