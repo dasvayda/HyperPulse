@@ -1,33 +1,16 @@
 import type { PaperEquityPoint } from "@/types";
-
-function pathFor(values: number[], min: number, max: number): string {
-  if (values.length === 0) return "";
-  const span = Math.max(max - min, 1);
-  return values
-    .map((value, index) => {
-      const x = values.length === 1 ? 50 : (index / (values.length - 1)) * 100;
-      const y = 92 - ((value - min) / span) * 84;
-      return `${index === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
-    })
-    .join(" ");
-}
+import { LocalDateTime } from "@/components/ui/LocalDateTime";
+import { paperEquityLayout } from "@/lib/paper-equity";
 
 export function PaperEquityChart({ points }: { points: PaperEquityPoint[] }) {
-  if (points.length < 2) {
+  const chart = paperEquityLayout(points);
+  if (!chart) {
     return (
       <div className="h-64 rounded-xl border border-dashed border-border bg-bg-primary/30 flex items-center justify-center text-sm text-text-dim">
         Equity curve appears after two hourly snapshots.
       </div>
     );
   }
-  const strategy = points.map((point) => point.nav);
-  const benchmark = points
-    .map((point) => point.benchmark_nav)
-    .filter((value): value is number => value != null);
-  const all = [...strategy, ...benchmark];
-  const min = Math.min(...all);
-  const max = Math.max(...all);
-
   return (
     <div className="rounded-xl border border-border bg-bg-primary/30 p-4">
       <div className="flex items-center gap-4 mb-3 text-xs text-text-muted">
@@ -38,22 +21,26 @@ export function PaperEquityChart({ points }: { points: PaperEquityPoint[] }) {
           <span className="h-0.5 w-4 bg-text-muted" /> BTC hold
         </span>
         <span className="ml-auto">
-          ${min.toFixed(0)} – ${max.toFixed(0)}
+          ${chart.min.toFixed(2)} – ${chart.max.toFixed(2)}
         </span>
       </div>
       <svg viewBox="0 0 100 100" className="h-60 w-full" preserveAspectRatio="none" role="img" aria-label="Paper portfolio equity curve">
         {[8, 29, 50, 71, 92].map((y) => (
           <line key={y} x1="0" x2="100" y1={y} y2={y} stroke="currentColor" className="text-border" strokeWidth="0.35" />
         ))}
-        {benchmark.length === points.length && (
-          <path d={pathFor(benchmark, min, max)} fill="none" stroke="#8b949e" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+        {chart.benchmarkPath && (
+          <path d={chart.benchmarkPath} fill="none" stroke="#8b949e" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
         )}
-        <path d={pathFor(strategy, min, max)} fill="none" stroke="#00ffa3" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+        <path d={chart.strategyPath} fill="none" stroke="#00ffa3" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+        {chart.plotted.map((point, index) => (point.gap || chart.plotted[index + 1]?.gap) && (
+          <rect key={index} x={point.x - 0.35} y={point.strategy - 0.6} width="0.7" height="1.2" className="fill-accent" />
+        ))}
       </svg>
-      <div className="flex justify-between mt-2 text-[10px] text-text-dim">
-        <span>{new Date(points[0].created_at).toLocaleDateString()}</span>
-        <span>{new Date(points[points.length - 1].created_at).toLocaleDateString()}</span>
+      <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-text-dim">
+        <LocalDateTime value={chart.firstAt} />
+        <LocalDateTime value={chart.lastAt} />
       </div>
+      {chart.hasGap ? <p className="mt-2 text-xs text-text-muted">Breaks mark missing hourly evaluations.</p> : null}
     </div>
   );
 }
