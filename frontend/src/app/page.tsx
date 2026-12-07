@@ -27,7 +27,6 @@ import { pulseChipLabel } from "@/components/ui/PulseBar";
 import { marketBriefPreview } from "@/lib/market-brief-preview";
 import { HomeMarketWatch } from "@/components/ui/HomeMarketWatch";
 import {
-  getDashboardStats,
   getWhaleAlerts,
   getLiquidationZones,
   getWatchedLiquidationWindows,
@@ -90,7 +89,6 @@ async function BriefTeaser() {
 
 export default async function HomePage() {
   const [
-    stats,
     alerts,
     zones,
     rankings,
@@ -106,7 +104,6 @@ export default async function HomePage() {
     watchedMarkets,
     liquidationSample,
   ] = await Promise.all([
-    getDashboardStats(),
     getWhaleAlerts(),
     getLiquidationZones(),
     getRankings(),
@@ -208,11 +205,6 @@ export default async function HomePage() {
       <PageHeader
         title="Dashboard"
         description="Check your market before your next trade."
-        actions={
-          <span className="text-xs text-text-dim border border-border rounded-full px-3 py-1">
-            Data source: {stats.data_source ?? pipeline.data_source}
-          </span>
-        }
       />
 
       <HomeMarketWatch markets={watchedMarkets} alerts={alerts} zones={zones} sample={liquidationSample}
@@ -224,33 +216,26 @@ export default async function HomePage() {
       </Suspense>
       <div className="mb-8"><CohortBiasPanel data={cohortBias} /></div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-        <StatCard
-          label="Whale Book"
-          value={(stats.whale_net_bias ?? stats.dominant_strategy ?? "—").toUpperCase()}
-          change={
-            stats.whales_positioned != null && stats.whale_long_pct != null
-              ? `${stats.whales_positioned}/${stats.active_whales} · L ${stats.whale_long_pct.toFixed(0)}% / S ${Math.max(0, 100 - stats.whale_long_pct).toFixed(0)}%`
-              : stats.whales_positioned != null
-                ? `${stats.whales_positioned}/${stats.active_whales} positioned`
-                : `${stats.active_whales} tracked`
-          }
-          positive={
-            (stats.whale_net_bias ?? "").toLowerCase() === "long"
-              ? true
-              : (stats.whale_net_bias ?? "").toLowerCase() === "short"
-                ? false
-                : undefined
-          }
-        />
-        <StatCard
-          label="Top3 Consensus"
-          value={top3Bias}
-          change={top3ShareLabel}
-          positive={
-            top3Bias === "LONG" ? true : top3Bias === "SHORT" ? false : undefined
-          }
-        />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8">
+        <section className="rounded-xl border border-border bg-bg-surface p-5 lg:col-span-2">
+          <h2 className="text-base font-semibold">Tracked whale positioning</h2>
+          <p className="mt-1 text-xs text-text-muted">
+            {whaleSummary.with_positions} of {whaleSummary.tracked} tracked wallets hold positions · {whaleCollection?.last_success_at ? `Observed ${formatTimeAgo(whaleCollection.last_success_at)}` : "Observation time unavailable"}
+          </p>
+          <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-text-muted">All tracked positions</dt>
+              <dd className="mt-1 text-sm font-semibold">{whaleSummary.with_positions > 0
+                ? `${whaleSummary.long_pct.toFixed(0)}% long / ${(100 - whaleSummary.long_pct).toFixed(0)}% short`
+                : "No positions observed"}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-text-muted">Positions in the 3 highest-volume markets</dt>
+              <dd className="mt-1 text-sm font-semibold">{top3ShareLabel}</dd>
+            </div>
+          </dl>
+          <p className="mt-3 text-xs text-text-muted">Shares use USD position value.</p>
+        </section>
         <LargeLiquidationCard sample={liquidationSample} />
       </div>
 
