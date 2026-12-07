@@ -69,3 +69,33 @@ def test_pilot_can_skip_an_unselected_brief_session(monkeypatch):
 
     monkeypatch.setattr(alerts, "published_session_brief", unexpected_lookup)
     assert asyncio.run(alerts.send_market_brief_alert()) is None
+
+
+def test_grouped_pilot_handles_one_window_and_does_not_redeliver_surviving_member(monkeypatch):
+    from app.models.schemas import WhaleAlert
+
+    now = datetime(2026, 12, 8, 12, 5, tzinfo=timezone.utc)
+    row = WhaleAlert(
+        id="first", trader_address="0xfirst", trader_alias="First", asset="HYPE",
+        side="short", alert_type="entry", position_change="entry", size_usd=6_000_000,
+        size_delta_usd=2_000_000, leverage=5, win_rate=0, inferred_strategy="",
+        confidence_score=90, timestamp=now - timedelta(minutes=3),
+    )
+    second = row.model_copy(update={"id": "second", "trader_address": "0xsecond", "trader_alias": "Second"})
+    pending = row.model_copy(update={"id": "pending", "timestamp": now})
+    sent = set()
+    posts = []
+
+    async def dispatch(event_type, title, lines, payload):
+        sent.add(alerts._delivery_dedupe_key(event_type, payload))
+        posts.append(payload)
+        return True
+
+    monkeypatch.setattr(settings, "alert_whale_move_per_cycle", 1)
+    monkeypatch.setattr(alerts.store, "sent_alert_exists", sent.__contains__)
+    monkeypatch.setattr(alerts, "_dispatch", dispatch)
+
+    assert asyncio.run(alerts._bundle_pilot_whale_moves([row, pending], [second], now)) == ([], [], [True])
+    assert {move["id"] for move in posts[0]["moves"]} == {"first", "second"}
+    assert asyncio.run(alerts._bundle_pilot_whale_moves([row], [], now)) == ([], [], [])
+    assert len(posts) == 1

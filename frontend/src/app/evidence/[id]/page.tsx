@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 type Evidence = {
   kind: string; created_at: string;
   inputs: Record<string, unknown>;
-  outputs?: { title?: string; message?: string };
+  outputs?: { event_type?: string; title?: string; message?: string };
   context: {
     scope: string; rank_policy: string;
     rankings: { address: string; rank: number; smart_money_rank: number | null; smart_money_score: number }[];
@@ -56,7 +56,9 @@ export default async function EvidencePage({ params, searchParams }: {
     } catch { /* The page keeps unavailable evidence explicit. */ }
   }
   const context = evidence?.context;
-  const whale = evidence?.kind === "alert" ? whaleEvidenceSummary(evidence.inputs) : null;
+  const eventType = evidence?.outputs?.event_type;
+  const isWhaleMove = !eventType || eventType.startsWith("whale_move_") || eventType.startsWith("big_trade_");
+  const whale = evidence?.kind === "alert" && isWhaleMove ? whaleEvidenceSummary(evidence.inputs) : null;
   const usd = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(n);
   const fromTelegram = (await searchParams).from === "telegram";
   return <DashboardLayout>

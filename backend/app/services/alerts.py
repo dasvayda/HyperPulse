@@ -22,7 +22,7 @@ from app.services.brief_schedule import due_market_brief_slot
 from app.services.brief_sessions import published_session_brief, session_change_line
 from app.services.brief_telegram import brief_send_key, format_market_brief_telegram
 from app.services.store import store
-from app.services.whale_alert_selection import PositionPushPolicy
+from app.services.whale_alert_selection import WINDOW_SECONDS, PositionPushPolicy
 from app.services.telegram_log import append_telegram_log
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,8 @@ def _alert_detail_link(event_type: str, payload: dict | None) -> str | None:
     if not base.startswith(("https://", "http://")):
         return None
 
+    if event_type == "whale_move_cluster":
+        return f"{base}/whale-alerts?asset={quote(str((payload or {}).get('asset', '')))}"
     if event_type.startswith(("whale_move_", "big_trade_")):
         address = str((payload or {}).get("trader_address") or "").strip()
         if address:
@@ -1115,6 +1117,87 @@ async def send_market_acceleration_alert() -> AlertHistoryItem | None:
     return None
 
 
+def _pilot_whale_groups(
+    moves: list[WhaleAlert], trades: list[WhaleAlert], now: datetime,
+) -> tuple[list[WhaleAlert], list[WhaleAlert], dict[tuple[str, str, int], list[tuple[WhaleAlert, str]]]]:
+    """Hold same-direction additions to the end of their five-minute window."""
+    solos = {"whale_move": [], "big_trade": []}
+    groups = {}
+    current_window = int(now.timestamp()) // WINDOW_SECONDS
+    for kind, alerts in (("whale_move", moves), ("big_trade", trades)):
+        for alert in alerts:
+            if alert.position_change not in {"entry", "increase", "flip"}:
+                solos[kind].append(alert)
+                continue
+            observed = alert.timestamp
+            if observed.tzinfo is None:
+                observed = observed.replace(tzinfo=timezone.utc)
+            window = int(observed.timestamp()) // WINDOW_SECONDS
+            if window < current_window:
+                groups.setdefault((alert.asset, alert.side.value, window), []).append((alert, kind))
+    return solos["whale_move"], solos["big_trade"], groups
+
+
+async def _send_pilot_whale_group(
+    key: tuple[str, str, int], members: list[WhaleAlert],
+) -> AlertHistoryItem | None:
+    asset, side, window = key
+    start = datetime.fromtimestamp(window * WINDOW_SECONDS, timezone.utc)
+    end = start + timedelta(seconds=WINDOW_SECONDS)
+    title = f"WHALE MOVES · {asset} {side.upper()} · {_observation_label(start)}"
+    payload = {
+        "id": f"{asset}:{side}:{window}",
+        "asset": asset, "side": side,
+        "window_start": start.isoformat(), "window_end": end.isoformat(),
+        "moves": [alert.model_dump(mode="json") for alert in members],
+    }
+    lines = [
+        f"<b>{title}</b>",
+        f"{len(members)} tracked wallets opened, increased, or flipped to {side} in five minutes.",
+    ]
+    for alert in members[:4]:
+        lines.extend([f"<b>{escape(alert.trader_alias)} · {_position_action(alert)}</b>",
+                      *_trigger_lines(alert), *_execution_lines(alert), *_position_summary_lines(alert)])
+    if len(members) > 4:
+        lines.append(f"{len(members) - 4} additional wallets in the saved evidence.")
+    return await _dispatch("whale_move_cluster", title, lines, payload)
+
+
+async def _bundle_pilot_whale_moves(
+    moves: list[WhaleAlert], trades: list[WhaleAlert], now: datetime,
+) -> tuple[list[WhaleAlert], list[WhaleAlert], list[AlertHistoryItem]]:
+    moves, trades, groups = _pilot_whale_groups(moves, trades, now)
+    created = []
+    for key, entries in groups.items():
+        source_id = ":".join(map(str, key))
+        if store.sent_alert_exists(f"whale_move_cluster:{source_id}"):
+            continue
+        if len({alert.trader_address.lower() for alert, _ in entries}) == 1:
+            for alert, kind in entries:
+                (moves if kind == "whale_move" else trades).append(alert)
+            continue
+        remaining = [
+            (alert, kind) for alert, kind in entries
+            if not store.sent_alert_exists(_delivery_dedupe_key(
+                f"{kind}_{alert.alert_type.value}", alert.model_dump(mode="json"),
+            ))
+        ]
+        by_wallet = {}
+        for alert, _ in sorted(remaining, key=lambda entry: abs(entry[0].size_delta_usd or 0)):
+            by_wallet[alert.trader_address.lower()] = alert
+        if len(by_wallet) < 2:
+            for alert, kind in remaining:
+                (moves if kind == "whale_move" else trades).append(alert)
+            continue
+        if len(created) >= settings.alert_whale_move_per_cycle:
+            continue
+        members = sorted(by_wallet.values(), key=lambda alert: abs(alert.size_delta_usd or 0), reverse=True)
+        item = await _send_pilot_whale_group(key, members)
+        if item:
+            created.append(item)
+    return moves, trades, created
+
+
 async def process_alert_triggers(
     whale_alerts: list[WhaleAlert] | None = None,
     zones: list[LiquidationZone] | None = None,
@@ -1152,7 +1235,8 @@ async def process_alert_triggers(
     pilot_assets = settings.telegram_pilot_assets
     if pilot:
         source = [alert for alert in source if alert.asset in pilot_assets]
-    candidates = _position_policy.select(source, now=_utcnow(), min_size=settings.alert_min_size_usd)
+    now = _utcnow()
+    candidates = _position_policy.select(source, now=now, min_size=settings.alert_min_size_usd)
     moves: list[WhaleAlert] = []
     trades: list[WhaleAlert] = []
     for alert in candidates:
@@ -1164,7 +1248,12 @@ async def process_alert_triggers(
         elif kind == "big_trade":
             trades.append(alert)
 
-    move_budget = max(0, settings.alert_whale_move_per_cycle)
+    groups_sent = []
+    if pilot and settings.alert_whale_move_per_cycle > 0:
+        moves, trades, groups_sent = await _bundle_pilot_whale_moves(moves, trades, now)
+        created.extend(groups_sent)
+
+    move_budget = max(0, settings.alert_whale_move_per_cycle - len(groups_sent))
     for alert in moves:
         if move_budget <= 0:
             break

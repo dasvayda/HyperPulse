@@ -53,7 +53,15 @@ def _alert_filter_fields(event_type: str, payload: dict | None) -> tuple[str | N
     raw_asset = payload.get("asset")
     asset = raw_asset if isinstance(raw_asset, str) and raw_asset else None
     size = None
-    if event_type.startswith(("whale_move_", "big_trade_")):
+    if event_type == "whale_move_cluster":
+        # Use the largest individual change for the minimum-size filter.
+        moves = payload.get("moves")
+        if isinstance(moves, list):
+            size = max((
+                _alert_filter_fields("whale_move_member", move)[1] or 0
+                for move in moves if isinstance(move, dict)
+            ), default=0)
+    elif event_type.startswith(("whale_move_", "big_trade_")):
         execution = payload.get("execution")
         if isinstance(execution, dict) and execution.get("verified") is True:
             size = execution.get("notional_usd")

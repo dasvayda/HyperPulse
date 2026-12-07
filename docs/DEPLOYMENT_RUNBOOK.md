@@ -361,8 +361,11 @@ mix. For an approved trial, enable the pilot on the backend and select:
 - `TELEGRAM_PRIORITY_ASSETS=BTC,HYPE` limits the shared channel trial to those
   markets. `TELEGRAM_PRIORITY_MIN_MOVE_USD=2000000` applies to the change in the
   position after the existing whale event selection, including meaningful
-  reductions and exits. Verified fill prices and accumulated position details
-  keep their existing labels.
+  reductions and exits. Same-asset, same-direction entries, additions and flips
+  across wallets are grouped at the end of a five-minute window. The grouped
+  message shows changes per wallet and links to the full set of observations.
+  The history size filter uses the largest individual move in the group.
+  Verified fill prices and accumulated positions keep their existing labels.
 - Liquidation warnings use the venue's reported liquidation price and the
   existing position size floor. The Mark must be at most three minutes old and
   the wallet observation at most ten minutes old. The pilot posts at entry into
