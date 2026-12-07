@@ -54,8 +54,11 @@ export default async function InsightsPage({ searchParams }: InsightsPageProps) 
   return (
     <DashboardLayout>
       <PageHeader
-        title="AI Insights"
-        description="Desk brief from whale book + funding + liquidations — prefer long / short / wait"
+        title="Live Market Read"
+        description="Current view of tracked whale positioning and funding. Find published sessions in Brief Archive."
+        actions={<time className="text-xs text-text-muted" dateTime={brief.as_of} title={brief.as_of}>
+          Observed {formatTimeAgo(brief.as_of)}{brief.stale ? " · Delayed" : ""}
+        </time>}
       />
 
       <TrackedSampleNotice tracked={pipeline.traders_tracked} />

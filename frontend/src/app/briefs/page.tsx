@@ -19,7 +19,7 @@ export default async function BriefsPage({ searchParams }: { searchParams: Promi
   const archive = await getPublications(20, (page - 1) * 20);
   return <>
     <h1 className="text-3xl font-semibold tracking-tight">Hyperliquid market briefs</h1>
-    <p className="mt-3 leading-relaxed text-text-muted">What changed in tracked whale positions, funding and the market since the previous session.</p>
+    <p className="mt-3 leading-relaxed text-text-muted">Published Asia and US session briefs with tracked whale positioning, funding, and what changed since the previous session.</p>
     <div className="mt-8 space-y-5">
       {archive.items.length ? archive.items.map(item => <article key={item.slug} className="rounded-xl border border-border bg-bg-surface p-5">
         <p className="text-xs text-text-muted"><time dateTime={item.published_at}>{item.published_at.slice(0, 16).replace("T", " ")} UTC</time> · {item.label}</p>

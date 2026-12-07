@@ -31,8 +31,8 @@ export default async function RankingPage() {
   return (
     <DashboardLayout>
       <PageHeader
-        title="Ranking"
-        description="Open ROI and PnL among traders above an auto-tuned |PnL| or |uPnL| floor"
+        title="Trader Leaderboard"
+        description="Eligible tracked traders ranked by open-position ROI, then all-time PnL. Eligibility uses absolute all-time or unrealized PnL."
         actions={
           <span className="text-xs text-text-dim border border-border rounded-full px-3 py-1">
             Data source: {pipeline.data_source}
