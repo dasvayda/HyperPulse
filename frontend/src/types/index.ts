@@ -21,6 +21,8 @@ export interface WhaleAlert {
   alert_type: AlertType;
   size_usd: number;
   size_delta_usd?: number | null;
+  position_change?: "entry" | "increase" | "reduce" | "close" | "flip" | null;
+  position_observed_at?: string | null;
   entry_price: number | null;
   exit_price: number | null;
   mark_price?: number | null;
@@ -397,6 +399,15 @@ export interface PipelineStatus {
   inferences_count: number;
   alerts_count: number;
   data_source: string;
+}
+
+export interface MarketWatchAsset {
+  asset: string;
+  observed_at: string;
+  mark_price: number;
+  funding_rate: number | null;
+  price_change_1h_pct: number | null;
+  open_interest_change_1h_pct: number | null;
 }
 
 export interface MarketStatus {

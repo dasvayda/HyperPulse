@@ -192,7 +192,7 @@ export default async function LiquidationsPage() {
         </DataTable>
       </div>
 
-      <h2 className="text-base font-semibold text-text-primary mb-4">
+      <h2 id="tracked-liquidation-zones" className="text-base font-semibold text-text-primary mb-4 scroll-mt-24">
         Tracked Liquidation Zones
       </h2>
       <p className="mb-4 text-xs text-text-muted">Zones use all qualifying tracked positions. The liquidation fill feed above watches only its fixed wallet sample.</p>

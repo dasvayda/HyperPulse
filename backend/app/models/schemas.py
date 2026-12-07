@@ -507,6 +507,15 @@ class ReadinessStatus(BaseModel):
     collector: ReadinessComponent
 
 
+class MarketWatchAsset(BaseModel):
+    asset: str
+    observed_at: datetime
+    mark_price: float
+    funding_rate: float | None
+    price_change_1h_pct: float | None
+    open_interest_change_1h_pct: float | None
+
+
 class MarketStatus(BaseModel):
     top_asset: str | None = None
     top_asset_volume_usd: float | None = None

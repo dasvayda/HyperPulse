@@ -14,6 +14,7 @@ import type {
   MarketInsight,
   MarketPulse,
   MarketStatus,
+  MarketWatchAsset,
   PipelineStatus,
   SmartMoneyRank,
   StrategyInference,
@@ -172,6 +173,10 @@ export function getWhaleBookSummary(): Promise<WhaleBookSummary> {
   return fetchApi("/api/v2/whale-book/summary");
 }
 
+export function getMarketWatch(): Promise<MarketWatchAsset[]> {
+  return fetchApi("/api/v2/market/watch");
+}
+
 export function getCoinPulse(assets: string[] = []): Promise<CoinPulse[]> {
   const qs = assets.length ? `?assets=${assets.map(encodeURIComponent).join("&assets=")}` : "";
   return fetchApi(`/api/v2/market/coin-pulse${qs}`);
@@ -275,8 +280,8 @@ export function formatFundingPct(rate: number): string {
   return `${sign}${pct.toFixed(4)}%`;
 }
 
-export function formatTimeAgo(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
+export function formatTimeAgo(iso: string, now = Date.now()): string {
+  const diff = now - new Date(iso).getTime();
   const mins = Math.floor(diff / 60000);
   if (mins < 60) return `${mins}m ago`;
   const hours = Math.floor(mins / 60);

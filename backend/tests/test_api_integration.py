@@ -90,6 +90,42 @@ def test_market_status_reports_volume_leader_from_latest_batch(client):
             db.commit()
 
 
+def test_market_watch_keeps_price_and_contract_change_separate(client, monkeypatch):
+    from app.db import SessionLocal
+    from app.models.orm import MarketSnapshotRow
+    from app.services import market_pulse
+
+    now = datetime(2092, 1, 1, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(market_pulse, "_utcnow", lambda: now)
+    with SessionLocal() as db:
+        rows = [
+            MarketSnapshotRow(asset=asset, mark_price=price, open_interest=oi, timestamp=ts, funding_rate=0.0001)
+            for asset, price, oi, ts in (
+                ("BTC", 100, 200, now - timedelta(hours=1, minutes=1)),
+                ("BTC", 105, 400, now - timedelta(minutes=59)),
+                ("BTC", 110, 240, now),
+                ("HYPE", 10, 100, now - timedelta(hours=2)),
+                ("HYPE", 15, 200, now),
+            )
+        ]
+        db.add_all(rows)
+        db.commit()
+        try:
+            response = client.get("/api/v2/market/watch")
+            assert response.status_code == 200
+            btc, hype = response.json()
+            assert btc["asset"] == "BTC" and btc["mark_price"] == 110
+            assert btc["funding_rate"] == 0.0001
+            assert btc["price_change_1h_pct"] == 10
+            assert btc["open_interest_change_1h_pct"] == 20
+            assert hype["asset"] == "HYPE" and hype["mark_price"] == 15
+            assert hype["price_change_1h_pct"] is None and hype["open_interest_change_1h_pct"] is None
+        finally:
+            for row in rows:
+                db.delete(row)
+            db.commit()
+
+
 @pytest.mark.parametrize("token", [None, "wrong-token"])
 def test_unauthorized_pipeline_request_never_executes_work(client, monkeypatch, token):
     from app.collectors import hyperliquid

@@ -29,7 +29,7 @@ function isStale(timestamp: string): boolean {
 }
 
 type WhaleAlertsPageProps = {
-  searchParams: Promise<{ fresh?: string }>;
+  searchParams: Promise<{ fresh?: string; asset?: string }>;
 };
 
 export default async function WhaleAlertsPage({
@@ -37,7 +37,10 @@ export default async function WhaleAlertsPage({
 }: WhaleAlertsPageProps) {
   const params = await searchParams;
   const freshOnly = params.fresh === "true" || params.fresh === "1";
-  const alerts = await getWhaleAlerts({ fresh: freshOnly });
+  const asset = params.asset === "BTC" || params.asset === "HYPE" ? params.asset : undefined;
+  const alerts = await getWhaleAlerts({ fresh: freshOnly, asset });
+  const allHref = asset ? `/whale-alerts?asset=${asset}` : "/whale-alerts";
+  const freshHref = asset ? `${allHref}&fresh=true` : "/whale-alerts?fresh=true";
 
   const chipClass = (active: boolean) =>
     `text-xs rounded-full border px-3 py-1.5 transition-colors ${
@@ -49,17 +52,18 @@ export default async function WhaleAlertsPage({
   return (
     <DashboardLayout>
       <PageHeader
-        title="Whale Alerts"
+        title={asset ? `${asset} Whale Alerts` : "Whale Alerts"}
         description="Tracked position changes. Verified fills are linked when they match the snapshot change."
       />
 
       <div className="flex flex-wrap gap-2 mb-4">
-        <Link href="/whale-alerts" className={chipClass(!freshOnly)}>
+        <Link href={allHref} className={chipClass(!freshOnly)}>
           All
         </Link>
-        <Link href="/whale-alerts?fresh=true" className={chipClass(freshOnly)}>
+        <Link href={freshHref} className={chipClass(freshOnly)}>
           Fresh 24h
         </Link>
+        {asset ? <Link href="/whale-alerts" className={chipClass(false)}>Clear {asset} filter</Link> : null}
       </div>
 
       <DataTable>

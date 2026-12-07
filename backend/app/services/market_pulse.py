@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from math import isfinite
 
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
 from app.models.orm import MarketSnapshotRow
-from app.models.schemas import MarketPulse
+from app.models.schemas import MarketPulse, MarketWatchAsset
 from app.services.liq_windows import rollup_liq_windows
 from app.services.store import store
 
@@ -86,6 +87,39 @@ def _delta_pct(current: float, prior: float | None) -> float | None:
     if prior is None or prior <= 0:
         return None
     return round((current - prior) / prior * 100.0, 2)
+
+
+def market_watch(*, now: datetime | None = None) -> list[MarketWatchAsset]:
+    """Read the two watch markets using existing asset/time indexes."""
+    now = now or _utcnow()
+    result = []
+    with SessionLocal() as db:
+        for asset in ("BTC", "HYPE"):
+            query = db.query(MarketSnapshotRow).filter(MarketSnapshotRow.asset == asset)
+            newest = query.filter(MarketSnapshotRow.timestamp <= now).order_by(
+                MarketSnapshotRow.timestamp.desc(), MarketSnapshotRow.id.desc()
+            ).first()
+            if newest is None or not isfinite(newest.mark_price) or newest.mark_price <= 0:
+                continue
+            observed = newest.timestamp
+            if observed.tzinfo is None:
+                observed = observed.replace(tzinfo=timezone.utc)
+            baseline = observed - timedelta(hours=1)
+            prior = query.filter(MarketSnapshotRow.timestamp.between(
+                baseline - timedelta(minutes=5), baseline
+            )).order_by(MarketSnapshotRow.timestamp.desc(), MarketSnapshotRow.id.desc()).first()
+            price_delta = oi_delta = None
+            if prior and isfinite(prior.mark_price) and prior.mark_price > 0:
+                price_delta = _delta_pct(newest.mark_price, prior.mark_price)
+            # Compare contract amounts so a price move alone does not change this metric.
+            if prior and isfinite(prior.open_interest) and isfinite(newest.open_interest) and newest.open_interest >= 0:
+                oi_delta = _delta_pct(newest.open_interest, prior.open_interest)
+            result.append(MarketWatchAsset(
+                asset=asset, observed_at=observed, mark_price=newest.mark_price,
+                funding_rate=newest.funding_rate if isfinite(newest.funding_rate) else None,
+                price_change_1h_pct=price_delta, open_interest_change_1h_pct=oi_delta,
+            ))
+    return result
 
 
 def compute_market_pulse(*, top_n: int = 20) -> MarketPulse:

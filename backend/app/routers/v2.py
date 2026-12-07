@@ -20,6 +20,7 @@ from app.models.schemas import (
     MarketInsight,
     MarketPulse,
     MarketStatus,
+    MarketWatchAsset,
     PaperEquityPoint,
     PaperPortfolioPosition,
     PaperPortfolioSummary,
@@ -39,7 +40,7 @@ from app.services.inference import run_inference_pipeline
 from app.services.liq_proximity import list_liq_proximity
 from app.services.liq_windows import pressure_line, rollup_liq_windows
 from app.services.market_brief import generate_market_brief
-from app.services.market_pulse import compute_market_pulse
+from app.services.market_pulse import compute_market_pulse, market_watch
 from app.services.paper_portfolio import (
     get_equity_curve,
     get_paper_summary,
@@ -556,6 +557,11 @@ def market_pulse(
 ) -> MarketPulse:
     """BL-10: market-wide OI / Vol / Liq(24h) strip with short deltas."""
     return compute_market_pulse(top_n=top_n)
+
+
+@router.get("/market/watch", response_model=list[MarketWatchAsset])
+def watched_markets() -> list[MarketWatchAsset]:
+    return market_watch()
 
 
 @router.get("/paper-portfolio/summary", response_model=PaperPortfolioSummary)

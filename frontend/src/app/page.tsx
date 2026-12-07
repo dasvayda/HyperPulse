@@ -25,7 +25,7 @@ import { CohortBiasPanel } from "@/components/ui/CohortBiasPanel";
 import { ScoreMeter } from "@/components/ui/ScoreMeter";
 import { pulseChipLabel } from "@/components/ui/PulseBar";
 import { marketBriefPreview } from "@/lib/market-brief-preview";
-import { PaperPortfolioCard } from "@/components/ui/PaperPortfolioCard";
+import { HomeMarketWatch } from "@/components/ui/HomeMarketWatch";
 import {
   getDashboardStats,
   getWhaleAlerts,
@@ -36,6 +36,7 @@ import {
   getAlertsHistory,
   getPipelineStatus,
   getMarketStatus,
+  getMarketWatch,
   getCoinPulse,
   getBiggestPositions,
   getWhaleBookSummary,
@@ -43,7 +44,6 @@ import {
   getCohortBias,
   getMarketPulse,
   getFearGreed,
-  getPaperPortfolioSummary,
   formatUsd,
   formatTimeAgo,
   formatConfidence,
@@ -103,7 +103,7 @@ export default async function HomePage() {
     biggestPositions,
     cohortBias,
     marketPulse,
-    paperPortfolio,
+    watchedMarkets,
     liquidationSample,
   ] = await Promise.all([
     getDashboardStats(),
@@ -119,7 +119,7 @@ export default async function HomePage() {
     getBiggestPositions(8),
     getCohortBias(),
     getMarketPulse(),
-    getPaperPortfolioSummary(),
+    getMarketWatch().catch(() => []),
     getWatchedLiquidationWindows().catch(() => null),
   ]);
 
@@ -199,12 +199,15 @@ export default async function HomePage() {
           : `${top3LongPct.toFixed(0)}% long / ${top3ShortPct.toFixed(0)}% short · ${top3Used.join("/")}`;
 
   const liquidationUnavailable = pipeline.data_source !== "mock" && pipeline.collectors?.liquidations?.status !== "ok";
+  const asOf = Date.now();
+  const whaleCollection = pipeline.collectors?.whales;
+  const whaleAge = asOf - Date.parse(whaleCollection?.last_success_at ?? "");
 
   return (
     <DashboardLayout contentClassName="home-readable">
       <PageHeader
         title="Dashboard"
-        description="AI strategy inference, smart money ranking, and liquidation intelligence"
+        description="Check your market before your next trade."
         actions={
           <span className="text-xs text-text-dim border border-border rounded-full px-3 py-1">
             Data source: {stats.data_source ?? pipeline.data_source}
@@ -212,7 +215,16 @@ export default async function HomePage() {
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <HomeMarketWatch markets={watchedMarkets} alerts={alerts} zones={zones} sample={liquidationSample}
+        market={market} pulse={marketPulse} asOf={asOf}
+        whalesCurrent={whaleCollection?.status === "ok" && whaleAge >= 0 && whaleAge <= 3 * 60 * 1000} />
+
+      <Suspense fallback={<p role="status" className="mb-4 text-sm text-text-muted">Loading Market Brief…</p>}>
+        <BriefTeaser />
+      </Suspense>
+      <div className="mb-8"><CohortBiasPanel data={cohortBias} /></div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
         <StatCard
           label="Whale Book"
           value={(stats.whale_net_bias ?? stats.dominant_strategy ?? "—").toUpperCase()}
@@ -240,13 +252,6 @@ export default async function HomePage() {
           }
         />
         <LargeLiquidationCard sample={liquidationSample} />
-        <Suspense fallback={<StatCard label="Fear & Greed" value="—" change="Loading CMC data…" />}>
-          <FearGreedCard />
-        </Suspense>
-      </div>
-
-      <div className="mb-8">
-        <PaperPortfolioCard summary={paperPortfolio} compact />
       </div>
 
       <div className="mb-8">
@@ -260,7 +265,7 @@ export default async function HomePage() {
             </p>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <StatCard
             label="Open Interest"
             value={marketPulse.oi_usd > 0 ? formatUsd(marketPulse.oi_usd) : "—"}
@@ -294,6 +299,9 @@ export default async function HomePage() {
             }
           />
           <WatchedLiquidationCard sample={liquidationSample} window="24h" />
+          <Suspense fallback={<StatCard label="Fear & Greed" value="—" change="Loading CMC data…" />}>
+            <FearGreedCard />
+          </Suspense>
         </div>
       </div>
 
@@ -307,9 +315,6 @@ export default async function HomePage() {
               Latest session brief
             </Link>
           </div>
-          <Suspense fallback={<p role="status" className="mb-4 text-sm text-text-muted">Loading Market Brief…</p>}>
-            <BriefTeaser />
-          </Suspense>
           <Suspense fallback={<p className="mb-4 text-sm text-text-muted" role="status">Loading session brief…</p>}>
             <SessionBriefCard compact />
           </Suspense>
@@ -340,10 +345,6 @@ export default async function HomePage() {
             </Link>
           ) : null}
         </div>
-      </div>
-
-      <div className="mb-8">
-        <CohortBiasPanel data={cohortBias} />
       </div>
 
       <div className="mb-8">
