@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { LargeLiquidationCard, WatchedLiquidationCard } from "@/components/ui/WatchedLiquidationCard";
 import { SessionBriefCard } from "@/components/ui/SessionBriefCard";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { BetaVisit } from "@/components/ui/BetaVisit";
 import {
   DataTable,
   DataTableBody,
@@ -202,6 +203,7 @@ export default async function HomePage() {
 
   return (
     <DashboardLayout contentClassName="home-readable">
+      {process.env.BETA_METRICS_ENABLED === "true" ? <BetaVisit event="home_view" showControl={false} /> : null}
       <PageHeader
         title="Dashboard"
         description="Check your market before your next trade."

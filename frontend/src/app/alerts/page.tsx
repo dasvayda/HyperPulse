@@ -4,6 +4,7 @@ import {
   StatCard,
 } from "@/components/ui/DataTable";
 import { AlertFeed } from "@/components/ui/AlertFeed";
+import { BetaVisit } from "@/components/ui/BetaVisit";
 import { ExternalLink, Send } from "lucide-react";
 import {
   getAlertsHistory,
@@ -12,12 +13,40 @@ import {
   formatTimeAgo,
 } from "@/lib/api";
 
-export default async function AlertsPage() {
+const alertTypes = {
+  move: "Whale moves",
+  risk: "Liquidation risk",
+  market: "Market moves",
+  brief: "Market brief",
+} as const;
+const minimums = { "500000": "$500K", "2000000": "$2M", "10000000": "$10M" } as const;
+
+function alertGroup(event: string): keyof typeof alertTypes | undefined {
+  if (event.startsWith("whale_move_") || event.startsWith("big_trade_")) return "move";
+  if (event === "liq_proximity" || event === "squeeze_risk") return "risk";
+  if (event === "market_acceleration" || event === "market_consensus") return "market";
+  if (event === "market_brief") return "brief";
+}
+
+export default async function AlertsPage({ searchParams }: {
+  searchParams: Promise<{ asset?: string; type?: string; min?: string }>;
+}) {
   const [alerts, pipeline, delivery] = await Promise.all([
     getAlertsHistory(),
     getPipelineStatus(),
     getAlertDeliverySummary(),
   ]);
+  const params = await searchParams;
+  const assets = [...new Set(["BTC", "HYPE", ...alerts.flatMap(alert => alert.asset ? [alert.asset] : [])])].sort();
+  const asset = typeof params.asset === "string" && assets.includes(params.asset) ? params.asset : "";
+  const type = typeof params.type === "string" && Object.hasOwn(alertTypes, params.type) ? params.type : "";
+  const min = typeof params.min === "string" && Object.hasOwn(minimums, params.min) ? params.min : "";
+  const filtered = Boolean(asset || type || min);
+  const matching = alerts.filter(alert =>
+    (!asset || alert.asset === asset) &&
+    (!type || alertGroup(alert.event_type) === type) &&
+    (!min || (alert.event_size_usd ?? 0) >= Number(min))
+  );
   const telegramChannelUrl = process.env.NEXT_PUBLIC_TELEGRAM_CHANNEL_URL?.trim();
 
   return (
@@ -36,7 +65,7 @@ export default async function AlertsPage() {
             <div>
               <h2 className="font-medium text-text-primary">Get alerts on Telegram</h2>
               <p className="mt-1 text-sm text-text-muted">
-                Join the channel for major whale moves, LIQ WATCH/DANGER, and the twice-daily Market Brief.
+                Join the channel for major whale moves, liquidation risk, and scheduled market briefs.
               </p>
             </div>
           </div>
@@ -70,7 +99,7 @@ export default async function AlertsPage() {
           <ul className="mt-3 list-disc space-y-2 pl-5">
             <li>WHALE MOVE / BIG TRADE: a tracked position changed. “This move” explains the change; “Total position” is the accumulated holding. Only verified fills show a trade price.</li>
             <li>LIQ WATCH / DANGER: a tracked position is close to its reported liquidation price. These warnings use actual wallet liquidation prices.</li>
-            <li>Market Brief: scheduled around 09:00 Korea time and 09:00 New York time, once per session when a brief is available. New York time follows daylight saving time.</li>
+            <li>Market Brief: scheduled around 09:00 Korea time and 09:00 New York time, when a brief is available. During a channel trial, only the selected session may be sent. New York time follows daylight saving time.</li>
             <li>Other market reads appear when their thresholds are met. Hourly limits and cooldowns reduce repeated posts, so not every change gets an alert.</li>
           </ul>
           <p className="mt-3">Updates can be delayed by collection or delivery failures. Check the message time and verified wallet details before acting. Quiet periods do not mean that there is no market risk.</p>
@@ -123,7 +152,39 @@ export default async function AlertsPage() {
         />
       </div>
 
-      <AlertFeed alerts={alerts} />
+      <section aria-labelledby="history-heading" className="space-y-3">
+        <h2 id="history-heading" className="text-lg font-semibold text-text-primary">Recent alerts</h2>
+        <p className="text-sm text-text-muted">Filter this web history. The Telegram channel sends the same posts to all subscribers.</p>
+        <form method="get" action="/alerts" className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-sm text-text-muted">
+            Asset
+            <select name="asset" defaultValue={asset} className="rounded-lg border border-border bg-bg-surface px-3 py-2 text-text-primary">
+              <option value="">All assets</option>
+              {assets.map(value => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-text-muted">
+            Alert type
+            <select name="type" defaultValue={type} className="rounded-lg border border-border bg-bg-surface px-3 py-2 text-text-primary">
+              <option value="">All types</option>
+              {Object.entries(alertTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-text-muted">
+            Minimum size
+            <select name="min" defaultValue={min} className="rounded-lg border border-border bg-bg-surface px-3 py-2 text-text-primary">
+              <option value="">Any size</option>
+              {Object.entries(minimums).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <button type="submit" className="rounded-lg border border-border px-4 py-2 text-sm text-text-primary hover:border-accent">Apply filters</button>
+          {filtered ? <a href="/alerts" className="px-2 py-2 text-sm text-accent hover:underline">Clear</a> : null}
+        </form>
+        {min ? <p className="text-xs text-text-muted">Uses the amount moved for whale alerts and position size for liquidation risk. Rows without a recorded size are excluded.</p> : null}
+        {filtered ? <p className="text-sm text-text-muted">{matching.length} of {alerts.length} recent alerts match</p> : null}
+        <AlertFeed alerts={matching} limit={100} emptyMessage={filtered ? "No recent alerts match these filters." : undefined} />
+        {process.env.BETA_METRICS_ENABLED === "true" ? <BetaVisit event="alerts_view" /> : null}
+      </section>
     </DashboardLayout>
   );
 }

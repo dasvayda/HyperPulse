@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 
 const KEY = "hyperpulse-beta-visit";
-type Event = "session_view" | "telegram_session" | "telegram_evidence" | "evidence_view" | "scorecard_view";
+type Event = "session_view" | "telegram_session" | "telegram_evidence" | "evidence_view" | "scorecard_view" | "home_view" | "alerts_view";
 
-export function BetaVisit({ event, subject = "" }: { event: Event; subject?: string }) {
+export function BetaVisit({ event, subject = "", showControl = true }: { event: Event; subject?: string; showControl?: boolean }) {
   const [visitor, setVisitor] = useState<string | null>(null);
   useEffect(() => {
     try { setVisitor(localStorage.getItem(KEY)); } catch { /* storage blocked */ }
@@ -17,6 +17,7 @@ export function BetaVisit({ event, subject = "" }: { event: Event; subject?: str
       body: JSON.stringify({ visitor, event, subject }),
     }).catch(() => {});
   }, [visitor, event, subject]);
+  if (!showControl) return null;
   return <div className="mt-3 text-xs text-text-muted">
   <p>Optional Beta measurement uses a random browser ID to count visits, not wallet activity. Turning it off stops future measurement on this browser.</p>
   <button type="button" className="mt-1 underline" onClick={() => {

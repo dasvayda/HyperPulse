@@ -62,3 +62,26 @@ def test_visit_counts_dedupe_and_require_forward_session_order():
             db.query(BetaVisitRow).filter(BetaVisitRow.visitor.in_([str(v) for v in visitors])).delete(synchronize_session=False)
             db.query(BriefSessionRow).filter(BriefSessionRow.slot_id.in_(slots)).delete(synchronize_session=False)
             db.commit()
+
+
+def test_telegram_seven_day_return_uses_mature_arrivals_and_later_days():
+    now = datetime(2097, 2, 11, 12, tzinfo=timezone.utc)
+    returned, same_day, immature = (uuid4() for _ in range(3))
+    old = now - timedelta(days=7, hours=1)
+    try:
+        for visitor, at in ((returned, old), (same_day, old), (immature, now - timedelta(days=1))):
+            record_visit(BetaVisit(visitor=visitor, event="telegram_evidence", subject="a" * 64), now=at)
+        record_visit(BetaVisit(visitor=returned, event="home_view", subject=""), now=old + timedelta(days=7))
+        record_visit(BetaVisit(visitor=same_day, event="alerts_view", subject=""), now=old + timedelta(hours=1))
+        record_visit(BetaVisit(visitor=same_day, event="alerts_view", subject=""), now=old + timedelta(days=7, minutes=1))
+        report = visit_summary(7, now=now)
+        assert report["telegram_landings"] == 1
+        assert report["telegram_mature_7d_cohort_browsers"] == 2
+        assert report["telegram_return_within_7d_browsers"] == 1
+        assert report["telegram_return_within_7d_pct"] == 50
+    finally:
+        with SessionLocal() as db:
+            db.query(BetaVisitRow).filter(
+                BetaVisitRow.visitor.in_([str(v) for v in (returned, same_day, immature)]),
+            ).delete(synchronize_session=False)
+            db.commit()

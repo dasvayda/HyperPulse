@@ -352,3 +352,42 @@ rotate the affected credential, and record the incident without copying it.
 - `source=liquidationPx`는 Hyperliquid 계정 상태의 실제 청산가, `source=estimate`는 entry/leverage 모델이다. cross margin 담보·다른 포지션을 반영한 보장 가격이 아니며, 이미 현재가를 지나간 추정치는 제외한다. Zones의 지갑 범위는 전체 추적 포지션, 실제 체결 관측은 고정 10개 지갑으로 서로 다르다.
 - 시장 전체 `liquidations` collector는 여전히 unavailable이므로 readiness degraded 및 Paper Portfolio 중지는 유지한다. 표본 스트림은 별도 `watched_liquidations` collector로 확인한다. Telegram 활성화와 독립적이다.
 - 검증: backend `253 passed / 1 skipped`, frontend `15 passed`, Next.js production build·타입 검사 통과. 실제 청산 발생 자체는 강제로 생성하지 않는다.
+
+### Telegram priority pilot
+
+Deploy with `TELEGRAM_PRIORITY_PILOT_ENABLED=false` to keep the current channel
+mix. For an approved trial, enable the pilot on the backend and select:
+
+- `TELEGRAM_PRIORITY_ASSETS=BTC,HYPE` limits the shared channel trial to those
+  markets. `TELEGRAM_PRIORITY_MIN_MOVE_USD=2000000` applies to the change in the
+  position after the existing whale event selection, including meaningful
+  reductions and exits. Verified fill prices and accumulated position details
+  keep their existing labels.
+- Liquidation warnings use the venue's reported liquidation price and the
+  existing position size floor. The Mark must be at most three minutes old and
+  the wallet observation at most ten minutes old. The pilot posts at entry into
+  WATCH or on escalation to DANGER, subject to existing cooldowns and caps.
+  Observed bands are held in process memory and recent sends provide cooldown
+  protection after a restart.
+- `TELEGRAM_PRIORITY_MARKET_MOVE_ENABLED=true` adds an optional price and
+  positioning alert. It needs a fresh Mark, a baseline about one hour earlier,
+  a price move of at least 1%, a contract open interest increase of at least 3%,
+  and hourly funding of the same sign as the price move that widens by at least
+  0.001 percentage points. Messages include the actual observation interval.
+- `TELEGRAM_PRIORITY_BRIEF_SESSION=asia` or `us` selects one daily Telegram
+  brief. `off` pauses Telegram briefs. The default `both` preserves the two
+  desk slots. Website publishing follows its own schedule.
+
+Check an exact evidence URL and a brief edition link using the same access
+available to trial subscribers. In the web alert history, try asset, type and
+minimum size filters together and verify an empty result. These filters apply
+only to the displayed history. Telegram subscribers share one feed.
+
+For an opted-in Beta sample, save the member count at the start and end of
+the trial and review join/leave figures when Telegram provides them. Compare
+`telegram_landings` (one browser per link and UTC day) alongside unique arrivals
+and `telegram_return_within_7d_pct`. The latter uses browsers with a full
+seven-day follow-up and reports a return on a later UTC day. The endpoint covers
+the measured Home, Alerts, brief, evidence and scorecard pages. Ask participants
+what prompted them to open an alert, whether they muted the channel, and which
+events they wanted to receive. Record the collection window with the results.

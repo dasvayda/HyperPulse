@@ -12,9 +12,16 @@ from app.db import SessionLocal
 from app.models.orm import BetaVisitRow, BriefSessionRow
 
 
+_TELEGRAM_EVENTS = {"telegram_session", "telegram_evidence"}
+_RETURN_WINDOW = timedelta(days=7)
+
+
 class BetaVisit(BaseModel):
     visitor: UUID
-    event: Literal["session_view", "telegram_session", "telegram_evidence", "evidence_view", "scorecard_view"]
+    event: Literal[
+        "session_view", "telegram_session", "telegram_evidence",
+        "evidence_view", "scorecard_view", "home_view", "alerts_view",
+    ]
     subject: str = Field(max_length=64, pattern=r"^[a-z0-9:-]*$")
 
 
@@ -40,9 +47,14 @@ def record_visit(visit: BetaVisit, *, now=None) -> None:
 
 def visit_summary(days: int, *, now=None) -> dict:
     now = now or datetime.now(timezone.utc)
-    since = (now.date() - timedelta(days=days - 1)).isoformat()
+    start_day = now.date() - timedelta(days=days - 1)
+    since = start_day.isoformat()
+    cohort_start = (start_day - _RETURN_WINDOW).isoformat()
+    mature_until = now - _RETURN_WINDOW
     with SessionLocal() as db:
-        visits = db.query(BetaVisitRow).filter(BetaVisitRow.day >= since).all()
+        visits = db.query(BetaVisitRow).filter(
+            BetaVisitRow.day >= cohort_start, BetaVisitRow.visited_at <= now,
+        ).all()
         slots = [row[0] for row in db.query(BriefSessionRow.slot_id)
                  .filter(BriefSessionRow.published_at.is_not(None),
                          BriefSessionRow.published_at >= now - timedelta(days=days))
@@ -50,13 +62,25 @@ def visit_summary(days: int, *, now=None) -> dict:
     viewers, scorecard = defaultdict(dict), defaultdict(set)
     arrivals, followups = defaultdict(list), defaultdict(list)
     arrival_browsers = defaultdict(set)
+    mature_arrivals = {}
+    visit_times = defaultdict(list)
+    telegram_landings = 0
     for row in visits:
+        visited_at = row.visited_at
+        if visited_at.tzinfo is None:
+            visited_at = visited_at.replace(tzinfo=timezone.utc)
+        visit_times[row.visitor].append(visited_at)
+        if row.event in _TELEGRAM_EVENTS and visited_at <= mature_until:
+            mature_arrivals[row.visitor] = min(mature_arrivals.get(row.visitor, visited_at), visited_at)
+        if row.day < since:
+            continue
         if row.event in {"session_view", "telegram_session"}:
             times = viewers[row.subject]
             times[row.visitor] = min(times.get(row.visitor, row.visited_at), row.visited_at)
         elif row.event == "scorecard_view":
             scorecard[row.visitor].add(row.day)
-        if row.event in {"telegram_session", "telegram_evidence"}:
+        if row.event in _TELEGRAM_EVENTS:
+            telegram_landings += 1
             arrivals[row.visitor].append(row.visited_at)
             arrival_browsers[row.event].add(row.visitor)
         if row.event in {"evidence_view", "scorecard_view"}:
@@ -66,6 +90,10 @@ def visit_summary(days: int, *, now=None) -> dict:
         for event, visited_at in followups[visitor]:
             if any(timedelta(0) < visited_at - start <= timedelta(minutes=30) for start in timestamps):
                 followed[event].add(visitor)
+    returned = sum(
+        any(start.date() < when.date() and when <= start + _RETURN_WINDOW for when in visit_times[visitor])
+        for visitor, start in mature_arrivals.items()
+    )
     pairs = list(zip(slots, slots[1:]))
     return {
         "since_utc": since, "session_pairs": len(pairs),
@@ -77,6 +105,10 @@ def visit_summary(days: int, *, now=None) -> dict:
         "telegram_evidence_browsers": len(arrival_browsers["telegram_evidence"]),
         "telegram_session_browsers": len(arrival_browsers["telegram_session"]),
         "telegram_arrival_browsers": len(arrivals),
+        "telegram_landings": telegram_landings,
+        "telegram_mature_7d_cohort_browsers": len(mature_arrivals),
+        "telegram_return_within_7d_browsers": returned,
+        "telegram_return_within_7d_pct": round(100 * returned / len(mature_arrivals), 1) if mature_arrivals else None,
         "telegram_followup_evidence_browsers": len(followed["evidence_view"]),
         "telegram_followup_scorecard_browsers": len(followed["scorecard_view"]),
         "scorecard_browsers": len(scorecard),

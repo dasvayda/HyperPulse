@@ -434,6 +434,8 @@ class MarketInsight(BaseModel):
 
 
 class AlertHistoryItem(BaseModel):
+    asset: str | None = None
+    event_size_usd: float | None = None
     evidence_id: str | None = None
     id: str
     channel: str

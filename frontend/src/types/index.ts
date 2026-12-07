@@ -358,6 +358,8 @@ export interface MarketInsight {
 }
 
 export interface AlertHistoryItem {
+  asset?: string | null;
+  event_size_usd?: number | null;
   evidence_id?: string | null;
   id: string;
   channel: string;

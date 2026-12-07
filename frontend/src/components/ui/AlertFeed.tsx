@@ -9,6 +9,7 @@ interface AlertFeedProps {
   limit?: number;
   /** Home preview only; the alerts page retains its detailed layout. */
   compact?: boolean;
+  emptyMessage?: string;
 }
 
 const statusVariant: Record<string, "accent" | "default" | "short"> = {
@@ -53,6 +54,7 @@ export function AlertFeed({
   className = "",
   limit = 6,
   compact = false,
+  emptyMessage = "No alerts yet. Pipeline will queue Telegram notifications when thresholds are met.",
 }: AlertFeedProps) {
   const items = alerts.slice(0, limit);
 
@@ -61,7 +63,7 @@ export function AlertFeed({
       <div
         className={`rounded-xl border border-border bg-bg-surface p-5 text-sm text-text-muted ${className}`}
       >
-        No alerts yet. Pipeline will queue Telegram notifications when thresholds are met.
+        {emptyMessage}
       </div>
     );
   }

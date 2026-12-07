@@ -48,6 +48,34 @@ from app.models.schemas import (
 from app.services.whale_book import index_positions_by_trader, summarize_whale_book
 
 
+def _alert_filter_fields(event_type: str, payload: dict | None) -> tuple[str | None, float | None]:
+    payload = payload or {}
+    raw_asset = payload.get("asset")
+    asset = raw_asset if isinstance(raw_asset, str) and raw_asset else None
+    size = None
+    if event_type.startswith(("whale_move_", "big_trade_")):
+        execution = payload.get("execution")
+        if isinstance(execution, dict) and execution.get("verified") is True:
+            size = execution.get("notional_usd")
+        if not isinstance(size, (int, float)) or size <= 0:
+            size = payload.get("size_delta_usd")
+    elif event_type in {"liq_proximity", "squeeze_risk"}:
+        size = payload.get("size_usd")
+    return asset, abs(size) if type(size) in (int, float) and math.isfinite(size) and size else None
+
+
+def _alert_history_item(row: AlertRow) -> AlertHistoryItem:
+    try:
+        payload = json.loads(row.payload or "{}")
+    except (ValueError, TypeError):
+        payload = None
+    item = AlertHistoryItem.model_validate(row, from_attributes=True)
+    item.asset, item.event_size_usd = _alert_filter_fields(
+        row.event_type, payload if isinstance(payload, dict) else None,
+    )
+    return item
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -193,20 +221,7 @@ class StateStore:
             alerts = (
                 db.query(AlertRow).order_by(AlertRow.created_at.desc()).limit(100).all()
             )
-            self.alerts = [
-                AlertHistoryItem(
-                    id=row.id,
-                    evidence_id=row.evidence_id,
-                    channel=row.channel,
-                    event_type=row.event_type,
-                    title=row.title,
-                    message=row.message,
-                    status=row.status,
-                    created_at=row.created_at,
-                    sent_at=row.sent_at,
-                )
-                for row in alerts
-            ]
+            self.alerts = [_alert_history_item(row) for row in alerts]
 
             # Consensus pulses only fire on mood change, so a restart must not
             # replay the mood that was already sent.
@@ -312,6 +327,7 @@ class StateStore:
         dedupe_key: str | None = None,
         evidence: tuple[str, str] | None = None,
     ) -> None:
+        item.asset, item.event_size_usd = _alert_filter_fields(item.event_type, payload)
         db = SessionLocal()
         try:
             if evidence is not None:
@@ -359,17 +375,7 @@ class StateStore:
             )
             if row is None:
                 return None
-            return AlertHistoryItem(
-                id=row.id,
-                evidence_id=row.evidence_id,
-                channel=row.channel,
-                event_type=row.event_type,
-                title=row.title,
-                message=row.message,
-                status=row.status,
-                created_at=row.created_at,
-                sent_at=row.sent_at,
-            )
+            return _alert_history_item(row)
         finally:
             db.close()
 
@@ -389,6 +395,7 @@ class StateStore:
                 "sent_at": now if status == "sent" else None,
             }
         )
+        updated.asset, updated.event_size_usd = _alert_filter_fields(item.event_type, payload)
         db = SessionLocal()
         try:
             row = db.get(AlertRow, item.id)
