@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     # Telegram
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    telegram_priority_pilot_enabled: bool = False
+    telegram_priority_assets: str = "BTC,HYPE"
+    telegram_priority_min_move_usd: float = 2_000_000
+    telegram_priority_market_move_enabled: bool = False
+    telegram_priority_brief_session: Literal["both", "asia", "us", "off"] = "both"
+
     telegram_send_attempts: int = 3
     telegram_retry_delay_seconds: float = 1.0
     alerts_enabled: bool = True
@@ -140,6 +146,12 @@ class Settings(BaseSettings):
     @property
     def telegram_configured(self) -> bool:
         return bool(self.telegram_bot_token and self.telegram_chat_id)
+
+    @property
+    def telegram_pilot_assets(self) -> set[str]:
+        return {"BTC", "HYPE"} & {
+            asset.strip().upper() for asset in self.telegram_priority_assets.split(",")
+        }
 
     @property
     def has_openai(self) -> bool:

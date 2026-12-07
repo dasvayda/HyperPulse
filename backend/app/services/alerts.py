@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from html import escape
+from math import isfinite
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -12,6 +13,7 @@ from app.config import settings
 from app.models.schemas import (
     AlertHistoryItem,
     LiqProximityRow,
+    MarketWatchAsset,
     LiquidationZone,
     StrategyInference,
     WhaleAlert,
@@ -26,6 +28,7 @@ from app.services.telegram_log import append_telegram_log
 logger = logging.getLogger(__name__)
 _brief_publish_lock = asyncio.Lock()
 _position_policy = PositionPushPolicy()
+_pilot_liq_bands: dict[tuple[str, str, str], int] = {}
 
 # One-shot "big trade" floor (above normal whale-alert min).
 BIG_TRADE_MIN_USD = 2_000_000.0
@@ -35,6 +38,8 @@ BIG_WHALE_ACCOUNT_MIN_USD = 5_000_000.0
 LIQ_PROXIMITY_WATCH_PCT = 5.0
 LIQ_PROXIMITY_DANGER_PCT = 2.0
 LIQ_PROXIMITY_COOLDOWN = timedelta(hours=6)
+PILOT_MAX_MARK_AGE = timedelta(minutes=3)
+PILOT_MAX_POSITION_AGE = timedelta(minutes=10)
 
 
 def _utcnow() -> datetime:
@@ -302,8 +307,8 @@ def _limit_key_for_event(event_type: str) -> str:
         return "market_brief"
     if event_type == "squeeze_risk":
         return "squeeze"
-    if event_type == "liq_proximity":
-        return "liq_proximity"
+    if event_type in {"liq_proximity", "market_acceleration"}:
+        return event_type
     if event_type == "strategy_inference":
         return "style"
     return "other"
@@ -318,6 +323,7 @@ def _type_limit(limit_key: str) -> int:
         "squeeze": settings.alert_limit_squeeze_per_hour,
         "liq_proximity": settings.alert_limit_liq_proximity_per_hour,
         "style": settings.alert_limit_style_per_hour,
+        "market_acceleration": 1,
     }
     return mapping.get(limit_key, settings.alert_max_per_hour)
 
@@ -590,7 +596,10 @@ async def _dispatch(event_type: str, title: str, lines: list[str], payload: dict
         key = save(db, evidence)
         db.commit()
     payload = {**(payload or {}), "evidence_id": key}
-    if event_type.startswith(("whale_move_", "big_trade_")) and settings.public_app_url.startswith(("https://", "http://")):
+    exact_evidence = event_type.startswith(("whale_move_", "big_trade_")) or event_type in {
+        "liq_proximity", "market_acceleration",
+    }
+    if exact_evidence and settings.public_app_url.startswith(("https://", "http://")):
         evidence_url = f"{settings.public_app_url.rstrip('/')}/evidence/{key}?from=telegram"
         message += f'\n<a href="{escape(evidence_url, quote=True)}">View alert evidence</a>'
     sent = await _send_telegram(message)
@@ -632,6 +641,8 @@ async def _send_session_brief() -> AlertHistoryItem | None:
         last_slot_id=getattr(store, "last_brief_telegram_slot", None),
     )
     if slot is None:
+        return None
+    if settings.telegram_priority_pilot_enabled and settings.telegram_priority_brief_session not in {"both", slot.key}:
         return None
     brief = await asyncio.to_thread(published_session_brief, slot.slot_id)
     if brief is None:
@@ -955,8 +966,41 @@ async def send_liq_proximity_alert(
     if rows is None:
         from app.services.liq_proximity import list_liq_proximity
 
-        rows = list_liq_proximity(limit=25)
+        positions = store.whale_positions
+        if settings.telegram_priority_pilot_enabled:
+            assets = settings.telegram_pilot_assets
+            positions = [position for position in positions if position.asset in assets]
+            tracked = {(p.trader_address, p.asset, p.side.value) for p in positions}
+            for key in _pilot_liq_bands.keys() - tracked:
+                _pilot_liq_bands.pop(key)
+        limit = max(25, len(positions)) if settings.telegram_priority_pilot_enabled else 25
+        rows = list_liq_proximity(positions=positions, limit=limit)
+    now = _utcnow()
     remaining = list(rows)
+    if settings.telegram_priority_pilot_enabled:
+        remaining = [
+            row for row in remaining
+            if row.asset in settings.telegram_pilot_assets
+            and _fresh_observation(store.whale_observed_at.get(row.trader_address.lower()), now, PILOT_MAX_POSITION_AGE)
+            and _fresh_observation(
+                store.market_ticks.get(row.asset, {}).get("updated_at"), now, PILOT_MAX_MARK_AGE,
+            )
+        ]
+        eligible = []
+        for row in remaining:
+            if row.source != "liquidationPx":
+                continue
+            key = (row.trader_address, row.asset, row.side.value)
+            band = _pilot_liq_band(row.distance_pct)
+            previous = _pilot_liq_bands.get(key, 0)
+            if band < previous:
+                if band == 0:
+                    _pilot_liq_bands.pop(key, None)
+                else:
+                    _pilot_liq_bands[key] = band
+            elif band > previous:
+                eligible.append(row)
+        remaining = eligible
     while remaining:
         row = select_liq_proximity_alert(remaining)
         if row is None:
@@ -972,12 +1016,15 @@ async def send_liq_proximity_alert(
             window=LIQ_PROXIMITY_COOLDOWN,
         ):
             continue
-        return await _dispatch(
-            "liq_proximity",
-            title,
-            lines,
-            row.model_dump(mode="json"),
-        )
+        payload = row.model_dump(mode="json")
+        if settings.telegram_priority_pilot_enabled:
+            mark_at = store.market_ticks[row.asset]["updated_at"]
+            lines.append(f"Mark observed {_observation_label(mark_at)}")
+            payload["observed_at"] = mark_at.isoformat()
+        item = await _dispatch("liq_proximity", title, lines, payload)
+        if item and settings.telegram_priority_pilot_enabled and item.status != "failed":
+            _pilot_liq_bands[(row.trader_address, row.asset, row.side.value)] = _pilot_liq_band(row.distance_pct)
+        return item
     return None
 
 
@@ -1011,6 +1058,63 @@ async def send_inference_alert(item: StrategyInference) -> AlertHistoryItem | No
     )
 
 
+def _pilot_liq_band(distance_pct: float) -> int:
+    if 0 < distance_pct <= LIQ_PROXIMITY_DANGER_PCT:
+        return 2
+    return int(0 < distance_pct <= LIQ_PROXIMITY_WATCH_PCT)
+
+
+def _fresh_observation(observed: datetime | None, now: datetime, max_age: timedelta) -> bool:
+    return isinstance(observed, datetime) and observed.tzinfo is not None and timedelta(0) <= now - observed <= max_age
+
+
+def _observation_label(when: datetime) -> str:
+    return when.astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
+
+
+def market_acceleration_direction(row: MarketWatchAsset, now: datetime) -> str | None:
+    price = row.price_change_1h_pct
+    oi = row.open_interest_change_1h_pct
+    funding = row.funding_rate
+    change = row.funding_change_1h
+    if row.baseline_at is None or not _fresh_observation(row.observed_at, now, PILOT_MAX_MARK_AGE):
+        return None
+    if price is None or oi is None or funding is None or change is None:
+        return None
+    if not all(isfinite(value) for value in (price, oi, funding, change)) or oi < 3:
+        return None
+    if price >= 1 and funding > 0 and change >= 0.00001:
+        return "UP"
+    if price <= -1 and funding < 0 and change <= -0.00001:
+        return "DOWN"
+    return None
+
+
+async def send_market_acceleration_alert() -> AlertHistoryItem | None:
+    from app.services.market_pulse import market_watch
+
+    now = _utcnow()
+    rows = await asyncio.to_thread(market_watch, now=now)
+    for row in rows:
+        if row.asset not in settings.telegram_pilot_assets:
+            continue
+        direction = market_acceleration_direction(row, now)
+        if direction is None:
+            continue
+        title = f"PRICE & POSITIONING · {row.asset} {direction}"
+        if _has_recent_event_title("market_acceleration", title, window=LIQ_PROXIMITY_COOLDOWN):
+            continue
+        lines = [
+            f"<b>{title}</b>",
+            f"Mark {row.price_change_1h_pct:+.2f}% to {_format_price(row.mark_price)}",
+            f"Open interest {row.open_interest_change_1h_pct:+.2f}% by contracts",
+            f"Hourly funding {row.funding_rate:+.4%} ({row.funding_change_1h * 100:+.4f} percentage points)",
+            f"Observed {_observation_label(row.baseline_at)} to {_observation_label(row.observed_at)}",
+        ]
+        return await _dispatch("market_acceleration", title, lines, row.model_dump(mode="json"))
+    return None
+
+
 async def process_alert_triggers(
     whale_alerts: list[WhaleAlert] | None = None,
     zones: list[LiquidationZone] | None = None,
@@ -1026,25 +1130,34 @@ async def process_alert_triggers(
     created: list[AlertHistoryItem] = []
     _ = inferences  # reserved; not mixed into Telegram by default
 
+    pilot = settings.telegram_priority_pilot_enabled
+    if pilot:
+        liq_item = await send_liq_proximity_alert()
+        if liq_item:
+            created.append(liq_item)
+
     brief_item = await send_market_brief_alert()
     if brief_item:
         created.append(brief_item)
 
-    item = await send_market_consensus_alert()
-    if item:
-        created.append(item)
+    if not pilot:
+        item = await send_market_consensus_alert()
+        if item:
+            created.append(item)
+        liq_item = await send_liq_proximity_alert()
+        if liq_item:
+            created.append(liq_item)
 
-    liq_item = await send_liq_proximity_alert()
-    if liq_item:
-        created.append(liq_item)
-
-    candidates = _position_policy.select(
-        whale_alerts if whale_alerts is not None else store.whale_alerts[:200],
-        now=_utcnow(), min_size=settings.alert_min_size_usd,
-    )
+    source = whale_alerts if whale_alerts is not None else store.whale_alerts[:200]
+    pilot_assets = settings.telegram_pilot_assets
+    if pilot:
+        source = [alert for alert in source if alert.asset in pilot_assets]
+    candidates = _position_policy.select(source, now=_utcnow(), min_size=settings.alert_min_size_usd)
     moves: list[WhaleAlert] = []
     trades: list[WhaleAlert] = []
     for alert in candidates:
+        if pilot and abs(alert.size_delta_usd or 0) < settings.telegram_priority_min_move_usd:
+            continue
         kind = classify_position_alert(alert)
         if kind == "big_whale_move":
             moves.append(alert)
@@ -1080,7 +1193,12 @@ async def process_alert_triggers(
             created.append(item)
             trade_budget -= 1
 
-    if zones and not (
+    if pilot and settings.telegram_priority_market_move_enabled:
+        item = await send_market_acceleration_alert()
+        if item:
+            created.append(item)
+
+    if not pilot and zones and not (
         _is_rate_limited(settings.alert_max_per_hour)
         or _is_type_rate_limited("squeeze_risk")
     ):

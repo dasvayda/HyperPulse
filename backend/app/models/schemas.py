@@ -514,6 +514,8 @@ class MarketWatchAsset(BaseModel):
     funding_rate: float | None
     price_change_1h_pct: float | None
     open_interest_change_1h_pct: float | None
+    baseline_at: datetime | None = None
+    funding_change_1h: float | None = None
 
 
 class MarketStatus(BaseModel):

@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 type Evidence = {
   kind: string; created_at: string;
   inputs: Record<string, unknown>;
+  outputs?: { title?: string; message?: string };
   context: {
     scope: string; rank_policy: string;
     rankings: { address: string; rank: number; smart_money_rank: number | null; smart_money_score: number }[];
@@ -73,7 +74,13 @@ export default async function EvidencePage({ params, searchParams }: {
           {whale.total !== null ? <p>Position at last observation: {usd(whale.total)}</p> : null}
           {whale.priorTrim !== null ? <p>Earlier verified trim: {usd(whale.priorTrim)} · not part of this move</p> : null}
         </div> : null}
-        {process.env.BETA_METRICS_ENABLED === "true" ? <BetaVisit event={fromTelegram && whale ? "telegram_evidence" : "evidence_view"} subject={id} /> : null}
+        {!whale && evidence.kind === "alert" && evidence.outputs?.title ? <div className="space-y-2 border-b border-border pb-4">
+          <h2 className="font-semibold text-text-primary">{evidence.outputs.title}</h2>
+          {evidence.outputs.message?.split("\n")
+            .filter(line => line && line !== evidence.outputs?.title && !line.startsWith("<a "))
+            .map((line, i) => <p key={i}>{line}</p>)}
+        </div> : null}
+        {process.env.BETA_METRICS_ENABLED === "true" ? <BetaVisit event={fromTelegram && evidence.kind === "alert" ? "telegram_evidence" : "evidence_view"} subject={id} /> : null}
         <p>Saved {evidence.created_at} · {evidence.kind} · Tracked wallet sample</p>
         <p>Liquidations: {context.liquidation_coverage.status} · {context.liquidation_coverage.scope} · {context.liquidation_coverage.gap ? "Coverage has gaps" : "Observed window complete"}. Market-wide coverage unavailable.</p>
         <p>Size rank compares tracked account sizes. Smart Money rank compares scores within the size-selected cohort. Neither is a rating of this trade.</p>

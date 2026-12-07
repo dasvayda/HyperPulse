@@ -114,10 +114,19 @@ def market_watch(*, now: datetime | None = None) -> list[MarketWatchAsset]:
             # Compare contract amounts so a price move alone does not change this metric.
             if prior and isfinite(prior.open_interest) and isfinite(newest.open_interest) and newest.open_interest >= 0:
                 oi_delta = _delta_pct(newest.open_interest, prior.open_interest)
+            prior_time = prior.timestamp if prior else None
+            if prior_time is not None and prior_time.tzinfo is None:
+                prior_time = prior_time.replace(tzinfo=timezone.utc)
+            funding_delta = (
+                newest.funding_rate - prior.funding_rate
+                if prior and isfinite(prior.funding_rate) and isfinite(newest.funding_rate)
+                else None
+            )
             result.append(MarketWatchAsset(
                 asset=asset, observed_at=observed, mark_price=newest.mark_price,
                 funding_rate=newest.funding_rate if isfinite(newest.funding_rate) else None,
                 price_change_1h_pct=price_delta, open_interest_change_1h_pct=oi_delta,
+                baseline_at=prior_time, funding_change_1h=funding_delta,
             ))
     return result
 
