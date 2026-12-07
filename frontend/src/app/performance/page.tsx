@@ -14,7 +14,7 @@ import { LocalDateTime } from "@/components/ui/LocalDateTime";
 import { PaperPortfolioCard, PaperPortfolioStatus } from "@/components/ui/PaperPortfolioCard";
 import {
   formatPrice,
-  formatTimeAgo,
+  formatPct,
   formatUsd,
   getPaperEquity,
   getPaperPortfolioSummary,
@@ -44,6 +44,55 @@ export default async function PerformancePage() {
       />
 
       <PaperPortfolioStatus summary={summary} scope={`${assets} · Up to ${leverage}× leverage`} />
+      <section id="paper-decisions" className="mb-8 scroll-mt-24">
+        <div className="mb-4">
+          <h2 className="text-base font-semibold text-text-primary">Latest decisions</h2>
+          <p className="text-xs text-text-dim mt-1">
+            Tracked whale positioning and recent position changes, followed by the decision and any simulated fills.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {summary.last_decisions.length > 0 ? (
+            summary.last_decisions.map((decision) => (
+              <div key={decision.asset} className="rounded-xl border border-border bg-bg-surface p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-semibold text-text-primary">{decision.asset}</h3>
+                  <Badge variant={decision.action === "long" ? "long" : decision.action === "short" ? "short" : "hold"}>
+                    {decision.action.toUpperCase()}
+                  </Badge>
+                </div>
+                <p className="mt-2 text-xs text-text-muted">Decision at <LocalDateTime value={decision.as_of} /></p>
+                <dl className="mt-4 space-y-2 text-xs">
+                  <DecisionRow label="Top 5 positions" value={decision.position_signal} />
+                  <DecisionRow label="Recent Top 5 flow" value={decision.flow_long_pct == null ? decision.flow_signal : `${decision.flow_signal} · ${decision.flow_long_pct.toFixed(0)}% long`} />
+                  <DecisionRow label="Market trend" value={decision.trend} />
+                  <DecisionRow label="Price change (1h / 4h)" value={[decision.return_1h_pct, decision.return_4h_pct].map(value => value == null ? "—" : formatPct(value)).join(" / ")} />
+                  <DecisionRow label="Target" value={`${decision.target_weight_pct.toFixed(0)}%`} />
+                </dl>
+                <p className="mt-3 text-xs leading-relaxed text-text-muted">{decision.reason}</p>
+                <div className="mt-3 border-t border-border pt-3 text-xs">
+                  <p className="font-medium">{
+                    decision.order_status === "expired" ? "Paper order expired"
+                    : decision.order_status === "pending" ? "Paper order pending"
+                    : decision.order_status === "filled" ? decision.fills?.length ? "Simulated fills" : "Evaluated · no trade for this asset"
+                    : "Order history unavailable"
+                  }</p>
+                  {decision.fills?.length ? <ul className="mt-2 space-y-1 text-text-muted">
+                    {decision.fills.map(fill => <li key={fill.id}>
+                      {fill.action} · {fill.side} at {formatPrice(fill.price, decision.asset)} · <LocalDateTime value={fill.filled_at} />
+                    </li>)}
+                  </ul> : null}
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="md:col-span-3 rounded-xl border border-dashed border-border p-6 text-sm text-text-dim">
+              The first hourly decision will appear after whale and 4h market snapshots are ready.
+            </div>
+          )}
+        </div>
+      </section>
+
       <div className="mb-6">
         <PaperPortfolioCard summary={summary} />
       </div>
@@ -59,40 +108,6 @@ export default async function PerformancePage() {
 
         </div>
         <PaperEquityChart points={equity} />
-      </section>
-
-      <section id="paper-decisions" className="mb-8 scroll-mt-24">
-        <div className="mb-4">
-          <h2 className="text-base font-semibold text-text-primary">Latest decisions</h2>
-          <p className="text-xs text-text-dim mt-1">
-            Top 5 position → recent Top 5 flow → 1h/4h trend confirmation
-          </p>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {summary.last_decisions.length > 0 ? (
-            summary.last_decisions.map((decision) => (
-              <div key={decision.asset} className="rounded-xl border border-border bg-bg-surface p-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-semibold text-text-primary">{decision.asset}</h3>
-                  <Badge variant={decision.action === "long" ? "long" : decision.action === "short" ? "short" : "hold"}>
-                    {decision.action.toUpperCase()}
-                  </Badge>
-                </div>
-                <dl className="mt-4 space-y-2 text-xs">
-                  <DecisionRow label="Top 5 positions" value={decision.position_signal} />
-                  <DecisionRow label="Recent Top 5 flow" value={decision.flow_signal} />
-                  <DecisionRow label="Market trend" value={decision.trend} />
-                  <DecisionRow label="Target" value={`${decision.target_weight_pct.toFixed(0)}%`} />
-                </dl>
-                <p className="mt-3 text-xs leading-relaxed text-text-muted">{decision.reason}</p>
-              </div>
-            ))
-          ) : (
-            <div className="md:col-span-3 rounded-xl border border-dashed border-border p-6 text-sm text-text-dim">
-              The first hourly decision will appear after whale and 4h market snapshots are ready.
-            </div>
-          )}
-        </div>
       </section>
 
       <section className="mb-8">
@@ -147,7 +162,7 @@ export default async function PerformancePage() {
             {trades.length > 0 ? (
               trades.map((trade) => (
                 <DataTableRow key={trade.id}>
-                  <DataTableCell className="text-text-muted">{formatTimeAgo(trade.created_at)}</DataTableCell>
+                  <DataTableCell className="text-text-muted"><LocalDateTime value={trade.created_at} /></DataTableCell>
                   <DataTableCell className="font-medium text-text-primary">{trade.asset}</DataTableCell>
                   <DataTableCell><Badge variant={trade.side === "buy" ? "buy" : "sell"}>{trade.side.toUpperCase()} · {trade.action}</Badge></DataTableCell>
                   <DataTableCell>{formatUsd(trade.notional_usd)}</DataTableCell>

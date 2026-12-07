@@ -13,6 +13,7 @@ from app.models.orm import (
     MarketSnapshotRow,
     PaperDecisionRow,
     PaperEquityRow,
+    PaperOrderRow,
     PaperPositionRow,
     PaperRosterRow,
     PaperStrategyRow,
@@ -614,7 +615,20 @@ def get_paper_summary() -> PaperPortfolioSummary:
             .limit(3)
             .all()
         )
-        from app.models.orm import PaperOrderRow, PaperRunStateRow
+        from app.models.orm import PaperRunStateRow
+        order_ids = {f"{strategy.id}:{row.bucket}" for row in decisions}
+        orders = {row.bucket: row for row in db.query(PaperOrderRow).filter(PaperOrderRow.id.in_(order_ids)).all()} if order_ids else {}
+        decision_ids = [row.id for row in decisions]
+        fills_by_decision: dict[str, list[dict]] = {}
+        if decision_ids:
+            fills = db.query(PaperTradeRow).filter(
+                PaperTradeRow.strategy_id == strategy.id, PaperTradeRow.decision_id.in_(decision_ids)
+            ).order_by(PaperTradeRow.created_at, PaperTradeRow.id).all()
+            for fill in fills:
+                fills_by_decision.setdefault(fill.decision_id, []).append({
+                    "id": fill.id, "action": fill.action, "side": fill.side,
+                    "price": fill.fill_price, "filled_at": aware(fill.created_at).isoformat(),
+                })
         state = db.get(PaperRunStateRow, strategy.id)
         pause_reason = input_reason(now, db) or (state.pause_reason if state else "Waiting for first evaluation")
         return PaperPortfolioSummary(
@@ -657,11 +671,16 @@ def get_paper_summary() -> PaperPortfolioSummary:
                     "asset": row.asset,
                     "position_signal": row.position_signal,
                     "flow_signal": row.flow_signal,
+                    "flow_long_pct": row.flow_long_pct,
                     "trend": row.trend,
+                    "return_1h_pct": row.return_1h_pct,
+                    "return_4h_pct": row.return_4h_pct,
                     "action": row.action,
                     "target_weight_pct": round(row.target_weight * 100.0, 1),
                     "reason": row.reason,
-                    "as_of": row.created_at.isoformat(),
+                    "as_of": aware(row.created_at).isoformat(),
+                    "order_status": orders[row.bucket].status if row.bucket in orders else None,
+                    "fills": fills_by_decision.get(row.id, []),
                 }
                 for row in decisions
             ],

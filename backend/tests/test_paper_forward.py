@@ -75,6 +75,7 @@ def test_decisions_store_only_inputs_used_by_their_asset():
 def test_post_signal_price_and_restart_are_idempotent():
     later = signal()
     assert p.get_trades() == []
+    assert {row["order_status"] for row in p.get_paper_summary().last_decisions} == {"pending"}
     observed = later + timedelta(minutes=1)
     quote(observed, btc=110)
     healthy(observed)
@@ -82,6 +83,10 @@ def test_post_signal_price_and_restart_are_idempotent():
     trades = p.get_trades()
     assert len(trades) == 1 and trades[0].mark_price == 110
     assert trades[0].fill_price > 110
+    by_asset = {row["asset"]: row for row in p.get_paper_summary().last_decisions}
+    assert by_asset["BTC"]["order_status"] == "filled"
+    assert by_asset["BTC"]["fills"][0]["price"] == trades[0].fill_price
+    assert by_asset["ETH"]["fills"] == []
     p.run_paper_portfolio(observed)  # New session, no repeated order/fee.
     assert len(p.get_trades()) == 1
     with SessionLocal() as db:
@@ -99,6 +104,7 @@ def test_missing_follow_up_quote_expires_instead_of_filling_at_signal():
     healthy(expired)
     p.run_paper_portfolio(expired)
     assert p.get_trades() == []
+    assert {row["order_status"] for row in p.get_paper_summary().last_decisions} == {"expired"}
     with SessionLocal() as db:
         assert db.get(PaperOrderRow, f"{p.STRATEGY_ID}:{p._hour_bucket(later)}").status == "expired"
 

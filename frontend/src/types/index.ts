@@ -522,11 +522,16 @@ export interface PaperDecision {
   asset: string;
   position_signal: string;
   flow_signal: string;
+  flow_long_pct?: number | null;
+  return_1h_pct?: number | null;
+  return_4h_pct?: number | null;
   trend: string;
   action: "long" | "short" | "wait";
   target_weight_pct: number;
   reason: string;
   as_of: string;
+  order_status?: "pending" | "filled" | "expired" | null;
+  fills?: { id: string; action: string; side: string; price: number; filled_at: string }[];
 }
 
 export interface PaperPortfolioSummary {
