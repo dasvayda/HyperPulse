@@ -8,12 +8,11 @@ import {
   DataTableHeaderCell,
   DataTableRow,
   PageHeader,
-  StatCard,
 } from "@/components/ui/DataTable";
 import { PaperEquityChart } from "@/components/ui/PaperEquityChart";
-import { PaperPortfolioCard } from "@/components/ui/PaperPortfolioCard";
+import { LocalDateTime } from "@/components/ui/LocalDateTime";
+import { PaperPortfolioCard, PaperPortfolioStatus } from "@/components/ui/PaperPortfolioCard";
 import {
-  formatPct,
   formatPrice,
   formatTimeAgo,
   formatUsd,
@@ -33,10 +32,8 @@ export default async function PerformancePage() {
     getPaperStrategy(),
   ]);
 
-  const netCosts =
-    summary.cumulative_fees +
-    summary.cumulative_slippage -
-    summary.cumulative_funding;
+  const assets = Array.isArray(strategy.config.assets) ? strategy.config.assets.join(" · ") : "BTC · ETH · SOL";
+  const leverage = typeof strategy.config.leverage === "number" ? strategy.config.leverage : 1;
 
   return (
     <DashboardLayout>
@@ -46,45 +43,12 @@ export default async function PerformancePage() {
         actions={<Badge variant="accent">FORWARD TEST · v{strategy.version}</Badge>}
       />
 
+      <PaperPortfolioStatus summary={summary} scope={`${assets} · Up to ${leverage}× leverage`} />
       <div className="mb-6">
         <PaperPortfolioCard summary={summary} />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <StatCard
-          label="Net return"
-          value={formatPct(summary.return_pct)}
-          change={`Started with ${formatUsd(summary.initial_cash)}`}
-          positive={summary.return_pct >= 0}
-        />
-        <StatCard
-          label="BTC hold"
-          value={
-            summary.benchmark_return_pct == null
-              ? "—"
-              : formatPct(summary.benchmark_return_pct)
-          }
-          change="Same start time and price source"
-          positive={
-            summary.benchmark_return_pct == null
-              ? undefined
-              : summary.benchmark_return_pct >= 0
-          }
-        />
-        <StatCard
-          label="Max drawdown"
-          value={formatPct(summary.max_drawdown_pct)}
-          change={`${summary.fully_closed_positions_count ?? 0} fully closed positions`}
-          positive={summary.max_drawdown_pct === 0 ? undefined : false}
-        />
-        <StatCard
-          label="Estimated costs"
-          value={`$${netCosts.toFixed(2)}`}
-          change={`Fees $${summary.cumulative_fees.toFixed(2)} · funding $${summary.cumulative_funding.toFixed(2)}`}
-        />
-      </div>
-
-      <section className="mb-8">
+      <section id="paper-equity" className="mb-8 scroll-mt-24">
         <div className="flex items-end justify-between mb-4">
           <div>
             <h2 className="text-base font-semibold text-text-primary">Equity curve</h2>
@@ -92,12 +56,12 @@ export default async function PerformancePage() {
               Net NAV after fees, slippage and funding vs BTC buy-and-hold
             </p>
           </div>
-          <p className="text-xs text-text-dim">Updated {formatTimeAgo(summary.updated_at)}</p>
+
         </div>
         <PaperEquityChart points={equity} />
       </section>
 
-      <section className="mb-8">
+      <section id="paper-decisions" className="mb-8 scroll-mt-24">
         <div className="mb-4">
           <h2 className="text-base font-semibold text-text-primary">Latest decisions</h2>
           <p className="text-xs text-text-dim mt-1">
@@ -134,14 +98,14 @@ export default async function PerformancePage() {
       <section className="mb-8">
         <div className="mb-4">
           <h2 className="text-base font-semibold text-text-primary">Open paper positions</h2>
-          <p className="text-xs text-text-dim mt-1">No leverage above 1× · maximum 40% per asset</p>
+          <p className="text-xs text-text-dim mt-1">Holdings as of <LocalDateTime value={summary.last_evaluated_at} />. Mark prices and unrealized PnL use the observations below.</p>
         </div>
         <DataTable>
           <DataTableHead>
             <DataTableHeaderCell>Asset</DataTableHeaderCell>
             <DataTableHeaderCell>Side</DataTableHeaderCell>
             <DataTableHeaderCell>Weight</DataTableHeaderCell>
-            <DataTableHeaderCell>Entry / Mark</DataTableHeaderCell>
+            <DataTableHeaderCell>Entry / Latest mark</DataTableHeaderCell>
             <DataTableHeaderCell>uPnL</DataTableHeaderCell>
           </DataTableHead>
           <DataTableBody>
@@ -151,8 +115,8 @@ export default async function PerformancePage() {
                   <DataTableCell className="font-medium text-text-primary">{position.asset}</DataTableCell>
                   <DataTableCell><Badge variant={position.direction}>{position.direction.toUpperCase()}</Badge></DataTableCell>
                   <DataTableCell>{position.weight_pct.toFixed(1)}% · {formatUsd(position.notional_usd)}</DataTableCell>
-                  <DataTableCell>{formatPrice(position.average_entry, position.asset)} / {position.mark_price == null ? "—" : formatPrice(position.mark_price, position.asset)}</DataTableCell>
-                  <DataTableCell className={position.unrealized_pnl_usd >= 0 ? "text-positive" : "text-negative"}>{formatUsd(position.unrealized_pnl_usd)}</DataTableCell>
+                  <DataTableCell>{formatPrice(position.average_entry, position.asset)} / {position.mark_price == null ? "—" : formatPrice(position.mark_price, position.asset)}<span className="block text-xs text-text-muted"><LocalDateTime value={position.mark_observed_at} /></span></DataTableCell>
+                  <DataTableCell className={position.unrealized_pnl_usd >= 0 ? "text-positive" : "text-negative"}>{position.mark_price == null ? "—" : formatUsd(position.unrealized_pnl_usd)}</DataTableCell>
                 </DataTableRow>
               ))
             ) : (
@@ -207,14 +171,14 @@ export default async function PerformancePage() {
         <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-text-muted">
           <DecisionRow label="Strategy" value={strategy.strategy_id} />
           <DecisionRow label="Config hash" value={strategy.config_hash.slice(0, 12)} />
-          <DecisionRow label="Started" value={new Date(strategy.started_at).toLocaleDateString()} />
+          <DecisionRow label="Started" value={<LocalDateTime value={strategy.started_at} dateOnly />} />
         </div>
       </section>
     </DashboardLayout>
   );
 }
 
-function DecisionRow({ label, value }: { label: string; value: string }) {
+function DecisionRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <dt className="text-text-dim">{label}</dt>

@@ -592,6 +592,7 @@ class PaperPortfolioPosition(BaseModel):
     quantity: float
     average_entry: float
     mark_price: float | None = None
+    mark_observed_at: datetime | None = None
     notional_usd: float
     unrealized_pnl_usd: float
     weight_pct: float
@@ -624,6 +625,7 @@ class PaperPortfolioSummary(BaseModel):
     pause_reason: str | None = None
     pending_orders: int = 0
     evaluation_checked_at: datetime | None = None
+    last_evaluated_at: datetime | None = None
     strategy_id: str
     version: str
     status: str

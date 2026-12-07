@@ -338,8 +338,8 @@ def _marks(db: Session, at: datetime) -> dict[str, float]:
     return result
 
 
-def _latest_marks(db: Session) -> dict[str, float]:
-    result: dict[str, float] = {}
+def _latest_marks(db: Session) -> dict[str, MarketSnapshotRow]:
+    result = {}
     for asset in ASSETS:
         row = (
             db.query(MarketSnapshotRow)
@@ -348,7 +348,7 @@ def _latest_marks(db: Session) -> dict[str, float]:
             .first()
         )
         if row is not None and row.mark_price > 0:
-            result[asset] = float(row.mark_price)
+            result[asset] = row
     return result
 
 
@@ -533,11 +533,14 @@ def run_paper_portfolio(at: datetime | None = None) -> bool:
 
 
 def _position_models(
-    db: Session, strategy: PaperStrategyRow, marks: dict[str, float], nav: float
+    db: Session, strategy: PaperStrategyRow, marks: dict[str, MarketSnapshotRow], nav: float
 ) -> list[PaperPortfolioPosition]:
+    from app.services.paper_forward import aware
+
     items: list[PaperPortfolioPosition] = []
     for row in db.query(PaperPositionRow).filter(PaperPositionRow.strategy_id == strategy.id).all():
-        mark = marks.get(row.asset)
+        snapshot = marks.get(row.asset)
+        mark = snapshot.mark_price if snapshot else None
         notional = abs(float(row.quantity) * mark) if mark is not None else 0.0
         unrealized = _unrealized(row, mark) if mark is not None else 0.0
         items.append(
@@ -547,6 +550,7 @@ def _position_models(
                 quantity=row.quantity,
                 average_entry=row.average_entry,
                 mark_price=mark,
+                mark_observed_at=aware(snapshot.timestamp) if snapshot else None,
                 notional_usd=round(notional, 2),
                 unrealized_pnl_usd=round(unrealized, 2),
                 weight_pct=round(notional / nav * 100.0, 2) if nav > 0 else 0.0,
@@ -557,6 +561,8 @@ def _position_models(
 
 
 def get_paper_summary() -> PaperPortfolioSummary:
+    from app.services.paper_forward import aware, input_reason
+
     db = SessionLocal()
     try:
         now = _utcnow()
@@ -576,7 +582,7 @@ def get_paper_summary() -> PaperPortfolioSummary:
             benchmark = latest.benchmark_nav
             updated_at = latest.created_at
         else:
-            nav, gross, unrealized = _portfolio_values(db, strategy, marks)
+            nav, gross, unrealized = _portfolio_values(db, strategy, {asset: row.mark_price for asset, row in marks.items()})
             benchmark = strategy.initial_cash
             updated_at = strategy.updated_at
         trade_count = db.query(PaperTradeRow).filter(PaperTradeRow.strategy_id == strategy.id).count()
@@ -609,7 +615,6 @@ def get_paper_summary() -> PaperPortfolioSummary:
             .all()
         )
         from app.models.orm import PaperOrderRow, PaperRunStateRow
-        from app.services.paper_forward import input_reason
         state = db.get(PaperRunStateRow, strategy.id)
         pause_reason = input_reason(now, db) or (state.pause_reason if state else "Waiting for first evaluation")
         return PaperPortfolioSummary(
@@ -643,7 +648,8 @@ def get_paper_summary() -> PaperPortfolioSummary:
             evaluation_paused=bool(pause_reason),
             pause_reason=pause_reason,
             pending_orders=db.query(PaperOrderRow).filter_by(strategy_id=strategy.id, status="pending").count(),
-            evaluation_checked_at=state.checked_at if state else None,
+            evaluation_checked_at=aware(state.checked_at) if state else None,
+            last_evaluated_at=aware(latest.created_at) if latest else None,
             win_rate=round(wins / len(closed) * 100.0, 1) if closed else None,
             current_positions=_position_models(db, strategy, marks, nav),
             last_decisions=[

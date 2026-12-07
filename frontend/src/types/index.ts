@@ -489,6 +489,7 @@ export interface PaperPortfolioPosition {
   quantity: number;
   average_entry: number;
   mark_price: number | null;
+  mark_observed_at?: string | null;
   notional_usd: number;
   unrealized_pnl_usd: number;
   weight_pct: number;
@@ -532,6 +533,7 @@ export interface PaperPortfolioSummary {
   pause_reason?: string | null;
   pending_orders?: number;
   evaluation_checked_at?: string | null;
+  last_evaluated_at?: string | null;
   strategy_id: string;
   version: string;
   status: string;
