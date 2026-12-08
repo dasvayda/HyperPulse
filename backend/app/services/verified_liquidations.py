@@ -133,6 +133,28 @@ def _public_fill(row: VerifiedLiquidationRow) -> dict:
             "tx_hash": json.loads(row.raw_json)["fill"]["hash"]}
 
 
+def recent_large_fills(
+    start: datetime, end: datetime, *, assets: tuple[str, ...],
+) -> list[dict]:
+    if not settings.verified_liquidations_enabled:
+        return []
+    try:
+        roster = watch_addresses()
+    except ValueError:
+        return []
+    with SessionLocal() as db:
+        rows = db.query(VerifiedLiquidationRow).filter(
+            VerifiedLiquidationRow.wallet.in_(roster),
+            VerifiedLiquidationRow.asset.in_(assets),
+            VerifiedLiquidationRow.event_at.between(start, end),
+            VerifiedLiquidationRow.size_usd >= LARGE_FILL_MIN_USD,
+        ).order_by(
+            VerifiedLiquidationRow.size_usd.desc(), VerifiedLiquidationRow.event_at.desc(),
+            VerifiedLiquidationRow.id,
+        ).limit(5).all()
+        return [_public_fill(row) for row in rows]
+
+
 def summary(hours: int = 1, *, include_large: bool = False) -> dict:
     now = utcnow()
     cutoff = now - timedelta(hours=hours)

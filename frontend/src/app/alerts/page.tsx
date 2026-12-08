@@ -23,9 +23,9 @@ const minimums = { "500000": "$500K", "2000000": "$2M", "10000000": "$10M" } as 
 
 function alertGroup(event: string): keyof typeof alertTypes | undefined {
   if (event.startsWith("whale_move_") || event.startsWith("big_trade_")) return "move";
-  if (event === "liq_proximity" || event === "squeeze_risk") return "risk";
+  if (["liq_proximity", "squeeze_risk", "liq_cluster_danger", "verified_liquidation"].includes(event)) return "risk";
   if (event === "market_acceleration" || event === "market_consensus") return "market";
-  if (event === "market_brief") return "brief";
+  if (event === "market_brief" || event === "channel_digest") return "brief";
 }
 
 export default async function AlertsPage({ searchParams }: {

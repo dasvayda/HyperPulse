@@ -358,6 +358,7 @@ export interface MarketInsight {
 }
 
 export interface AlertHistoryItem {
+  digest_id?: string | null;
   asset?: string | null;
   event_size_usd?: number | null;
   evidence_id?: string | null;

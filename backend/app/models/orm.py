@@ -17,6 +17,14 @@ class EvidenceRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class AlertDigestRow(Base):
+    __tablename__ = "alert_digests"
+
+    id: Mapped[str] = mapped_column(String(24), primary_key=True)
+    body: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class BriefSessionRow(Base):
     __tablename__ = "brief_sessions"
 

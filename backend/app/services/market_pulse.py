@@ -89,12 +89,12 @@ def _delta_pct(current: float, prior: float | None) -> float | None:
     return round((current - prior) / prior * 100.0, 2)
 
 
-def market_watch(*, now: datetime | None = None) -> list[MarketWatchAsset]:
-    """Read the two watch markets using existing asset/time indexes."""
+def market_watch(*, now: datetime | None = None, assets: tuple[str, ...] = ("BTC", "HYPE")) -> list[MarketWatchAsset]:
+    """Read watch markets using existing asset/time indexes."""
     now = now or _utcnow()
     result = []
     with SessionLocal() as db:
-        for asset in ("BTC", "HYPE"):
+        for asset in assets:
             query = db.query(MarketSnapshotRow).filter(MarketSnapshotRow.asset == asset)
             newest = query.filter(MarketSnapshotRow.timestamp <= now).order_by(
                 MarketSnapshotRow.timestamp.desc(), MarketSnapshotRow.id.desc()

@@ -394,3 +394,33 @@ seven-day follow-up and reports a return on a later UTC day. The endpoint covers
 the measured Home, Alerts, brief, evidence and scorecard pages. Ask participants
 what prompted them to open an alert, whether they muted the channel, and which
 events they wanted to receive. Record the collection window with the results.
+
+### Quiet Telegram channel pilot
+
+On the backend, set `TELEGRAM_DIGEST_PILOT_ENABLED=true` to try the quiet channel.
+Use `TELEGRAM_DIGEST_SESSION=asia` (09:00 Korea time) or `us` (09:00 New York
+time). Only the selected 90-minute session window can publish a recap, with
+three Telegram headlines and one link to the dated mobile web edition. Empty
+sessions are skipped. Telegram sends also require `ALERTS_ENABLED=true`,
+configured bot credentials, and a public app origin for recap links. The site
+can freeze recaps without sending Telegram. Beta access rules apply to links.
+
+- Urgent pushes cover qualifying verified fills of at least $1M from the
+  watched wallet sample, groups of at least two fresh tracked positions within
+  2% and $10M total, and fresh verified flips at least $5M and 0.25% of market
+  open interest by USD. The trial covers BTC, ETH and HYPE. Existing rate
+  limits still apply, with a separate cap for the session message.
+- Recaps reuse price and funding observations, confirmed sampled liquidation
+  fills, current liquidation risk, and net changes calculated from the last
+  24 hours of existing position snapshots per wallet and asset. Position
+  changes compare observations and include partial collection windows.
+- Recap pages expire after 7 days (`TELEGRAM_DIGEST_RETENTION_DAYS`, bounded
+  to 1–30). The existing hourly retention job deletes expired recap rows in
+  batches. Old links direct readers to the latest insights. Existing Market
+  Brief editions, alert delivery audits and underlying market data are retained
+  according to their own rules.
+- Run the shared-channel trial for two weeks before building per-user delivery.
+  Record send volume, qualifying events that missed a push, dispatch lag,
+  opted-in digest arrivals and 7-day returns, and channel membership changes.
+  Ask recipients which alerts were worth checking. Public pricing and personal
+  coin filters require a separate rollout after the trial.

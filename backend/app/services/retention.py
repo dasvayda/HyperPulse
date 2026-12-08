@@ -13,7 +13,7 @@ from sqlalchemy.orm import aliased
 from app.config import settings
 from app.db import SessionLocal
 from app.models.orm import (
-    AlertRow, BriefSessionRow, EvidenceRow, InferenceRow, MarketBriefRow,
+    AlertDigestRow, AlertRow, BriefSessionRow, EvidenceRow, InferenceRow, MarketBriefRow,
     MarketSnapshotRow, PulseResultRow, PulseSignalRow,
 )
 
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 
 
-def candidates(db, cutoff):
+def candidates(db, cutoff, now):
     """Lazy queries; selecting candidate IDs does not load JSON bodies."""
     newer = aliased(MarketSnapshotRow)
     snapshots = db.query(MarketSnapshotRow.id).filter(
@@ -59,6 +59,7 @@ def candidates(db, cutoff):
         "inference_results": (InferenceRow, inferences),
         "pulse_signals": (PulseSignalRow, pulses),
         "signal_evidence": (EvidenceRow, evidence),
+        "alert_digests": (AlertDigestRow, db.query(AlertDigestRow.id).filter(AlertDigestRow.expires_at <= now)),
     }
 
 
@@ -71,12 +72,13 @@ def run_retention(*, now=None, apply=True, session_factory=SessionLocal):
     if not _lock.acquire(blocking=False):
         return {"skipped": "already_running"}
     try:
-        cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=max(7, settings.retention_days))
+        now = now or datetime.now(timezone.utc)
+        cutoff = now - timedelta(days=max(7, settings.retention_days))
         batch_size = max(1, min(2000, settings.retention_batch_size))
         max_batches = max(1, min(100, settings.retention_max_batches))
         counts = {}
         with session_factory() as db:
-            for name in ("market_snapshots", "inference_results", "pulse_signals", "signal_evidence"):
+            for name in ("market_snapshots", "inference_results", "pulse_signals", "signal_evidence", "alert_digests"):
                 counts[name] = 0
                 for _ in range(max_batches if apply else 1):
                     if db.bind.dialect.name == "postgresql":
@@ -86,7 +88,7 @@ def run_retention(*, now=None, apply=True, session_factory=SessionLocal):
                         if not db.execute(text("SELECT pg_try_advisory_xact_lock(72403017)")).scalar():
                             db.rollback()
                             return {**counts, "skipped": "already_running"}
-                    model, query = candidates(db, cutoff)[name]
+                    model, query = candidates(db, cutoff, now)[name]
                     if not apply:
                         counts[name] = query.count()
                         db.rollback()

@@ -34,6 +34,7 @@ from app.models.schemas import (
     WhaleBookSummary,
 )
 from app.collectors.fills import fetch_recent_fills
+from app.services.alert_digest import AlertDigest, read_digest
 from app.services.alerts import process_alert_triggers
 from app.services.cohort_bias import compute_cohort_bias
 from app.services.inference import run_inference_pipeline
@@ -223,6 +224,13 @@ def list_alerts(
     if status:
         results = [a for a in results if a.status == status]
     return results[:limit]
+
+
+@router.get("/alerts/digest/{digest_id}", response_model=AlertDigest)
+def get_alert_digest(digest_id: str):
+    if len(digest_id) <= 24 and (digest := read_digest(digest_id)):
+        return digest
+    raise HTTPException(status_code=404, detail="Session recap unavailable or expired")
 
 
 @router.get("/alerts/summary", response_model=AlertDeliverySummary)

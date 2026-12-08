@@ -18,7 +18,7 @@ from app.models.schemas import (
     StrategyInference,
     WhaleAlert,
 )
-from app.services.brief_schedule import due_market_brief_slot
+from app.services.brief_schedule import current_brief_slot, due_market_brief_slot
 from app.services.brief_sessions import published_session_brief, session_change_line
 from app.services.brief_telegram import brief_send_key, format_market_brief_telegram
 from app.services.store import store
@@ -27,6 +27,7 @@ from app.services.telegram_log import append_telegram_log
 
 logger = logging.getLogger(__name__)
 _brief_publish_lock = asyncio.Lock()
+_quiet_channel_lock = asyncio.Lock()
 _position_policy = PositionPushPolicy()
 _pilot_liq_bands: dict[tuple[str, str, str], int] = {}
 
@@ -53,6 +54,8 @@ def _alert_detail_link(event_type: str, payload: dict | None) -> str | None:
     if not base.startswith(("https://", "http://")):
         return None
 
+    if event_type == "channel_digest":
+        return f"{base}/alerts/digest/{quote((payload or {})['id'], safe='')}?from=telegram"
     if event_type == "whale_move_cluster":
         return f"{base}/whale-alerts?asset={quote(str((payload or {}).get('asset', '')))}"
     if event_type.startswith(("whale_move_", "big_trade_")):
@@ -62,7 +65,9 @@ def _alert_detail_link(event_type: str, payload: dict | None) -> str | None:
         return f"{base}/whale-alerts"
     if event_type == "market_brief" and (payload or {}).get("slot_id"):
         return f"{base}/insights?session={quote(payload['slot_id'], safe='')}&from=telegram#session-brief"
-    if event_type in {"liq_proximity", "squeeze_risk"}:
+    if event_type == "verified_liquidation":
+        return f"{base}/liquidations#large-liquidations"
+    if event_type in {"liq_proximity", "squeeze_risk", "liq_cluster_danger"}:
         return f"{base}/liquidations"
     return f"{base}/insights"
 
@@ -174,6 +179,7 @@ def _record_alert(
     now = _utcnow()
     item = AlertHistoryItem(
         id=store.new_id("al"),
+        digest_id=(payload or {}).get("id") if event_type == "channel_digest" else None,
         channel="telegram",
         event_type=event_type,
         title=title,
@@ -196,6 +202,8 @@ def _delivery_dedupe_key(event_type: str, payload: dict | None) -> str | None:
 
     body = payload or {}
     source_id = str(body.get("id") or "").strip()
+    if source_id and event_type in {"channel_digest", "verified_liquidation", "liq_cluster_danger"}:
+        return f"{event_type}:{source_id}"
     if source_id.startswith("batch-") and body.get("grouped_event_ids") and event_type.startswith(("whale_move_", "big_trade_")):
         return f"position_batch:{source_id}"
     if event_type.startswith(("whale_move_", "big_trade_", "liq_proximity", "squeeze_risk")) and source_id:
@@ -309,7 +317,7 @@ def _limit_key_for_event(event_type: str) -> str:
         return "market_brief"
     if event_type == "squeeze_risk":
         return "squeeze"
-    if event_type in {"liq_proximity", "market_acceleration"}:
+    if event_type in {"channel_digest", "verified_liquidation", "liq_cluster_danger", "liq_proximity", "market_acceleration"}:
         return event_type
     if event_type == "strategy_inference":
         return "style"
@@ -326,6 +334,9 @@ def _type_limit(limit_key: str) -> int:
         "liq_proximity": settings.alert_limit_liq_proximity_per_hour,
         "style": settings.alert_limit_style_per_hour,
         "market_acceleration": 1,
+        "channel_digest": 1,
+        "verified_liquidation": 2,
+        "liq_cluster_danger": 1,
     }
     return mapping.get(limit_key, settings.alert_max_per_hour)
 
@@ -571,7 +582,7 @@ def compute_market_consensus() -> tuple[str, str, float] | None:
 async def _dispatch(event_type: str, title: str, lines: list[str], payload: dict | None) -> AlertHistoryItem | None:
     if not settings.alerts_enabled:
         return None
-    if _is_rate_limited(settings.alert_max_per_hour):
+    if event_type != "channel_digest" and _is_rate_limited(settings.alert_max_per_hour):
         return None
     if _is_type_rate_limited(event_type):
         return None
@@ -581,29 +592,34 @@ async def _dispatch(event_type: str, title: str, lines: list[str], payload: dict
         return None
 
     full_lines = list(lines)
+    exact_evidence = event_type.startswith(("whale_move_", "big_trade_")) or event_type in {
+        "liq_proximity", "market_acceleration", "verified_liquidation", "liq_cluster_danger",
+    }
     detail_link = _alert_detail_link(event_type, payload)
-    if detail_link:
-        full_lines.append(f'<a href="{escape(detail_link, quote=True)}">Open details</a>')
-    for label, url in _alert_explorer_links(event_type, payload):
-        full_lines.append(f'<a href="{escape(url, quote=True)}">{label}</a>')
+    exact_only = settings.telegram_digest_pilot_enabled and exact_evidence and bool(detail_link)
+    if detail_link and not exact_only:
+        label = "Read the session recap" if event_type == "channel_digest" else "Open details"
+        full_lines.append(f'<a href="{escape(detail_link, quote=True)}">{label}</a>')
+    if not exact_only:
+        for label, url in _alert_explorer_links(event_type, payload):
+            full_lines.append(f'<a href="{escape(url, quote=True)}">{label}</a>')
     message = "\n".join(full_lines)
     plain = message.replace("<b>", "").replace("</b>", "")
     if not dedupe_key and _is_recent_duplicate(event_type, title, plain):
         return None
-    from app.services.evidence import envelope, save
-    from app.db import SessionLocal
-    evidence = envelope("alert", {"trigger": payload or {}},
-                        {"event_type": event_type, "title": title, "message": plain})
-    with SessionLocal() as db:
-        key = save(db, evidence)
-        db.commit()
-    payload = {**(payload or {}), "evidence_id": key}
-    exact_evidence = event_type.startswith(("whale_move_", "big_trade_")) or event_type in {
-        "liq_proximity", "market_acceleration",
-    }
-    if exact_evidence and settings.public_app_url.startswith(("https://", "http://")):
-        evidence_url = f"{settings.public_app_url.rstrip('/')}/evidence/{key}?from=telegram"
-        message += f'\n<a href="{escape(evidence_url, quote=True)}">View alert evidence</a>'
+    evidence = None
+    if event_type != "channel_digest":
+        from app.services.evidence import envelope, save
+        from app.db import SessionLocal
+        evidence = envelope("alert", {"trigger": payload or {}},
+                            {"event_type": event_type, "title": title, "message": plain})
+        with SessionLocal() as db:
+            key = save(db, evidence)
+            db.commit()
+        payload = {**(payload or {}), "evidence_id": key}
+        if exact_evidence and settings.public_app_url.startswith(("https://", "http://")):
+            evidence_url = f"{settings.public_app_url.rstrip('/')}/evidence/{key}?from=telegram"
+            message += f'\n<a href="{escape(evidence_url, quote=True)}">View alert evidence</a>'
     sent = await _send_telegram(message)
     status = "sent" if sent else ("queued" if not settings.telegram_configured else "failed")
     append_telegram_log(
@@ -1198,6 +1214,94 @@ async def _bundle_pilot_whale_moves(
     return moves, trades, created
 
 
+async def _quiet_channel_triggers(source: list[WhaleAlert], now: datetime) -> list[AlertHistoryItem]:
+    from app.services.alert_digest import DIGEST_ASSETS, freeze_digest, fresh_liquidation_risks, verified_fills
+
+    created = []
+    async with _quiet_channel_lock:
+        slot = current_brief_slot(now)
+        digest = None
+        if slot is not None and slot.key == settings.telegram_digest_session:
+            digest = await asyncio.to_thread(freeze_digest, slot, now)
+        if not settings.alerts_enabled or not settings.telegram_configured:
+            return created
+
+        # Keep risk and fills on the fast path. The recap has a separate once-per-slot key.
+        fills = await asyncio.to_thread(verified_fills, now, max_age=timedelta(minutes=5))
+        for fill in sorted(fills, key=lambda row: row["size_usd"], reverse=True):
+            title = f"VERIFIED LIQUIDATION · {fill['asset']} {fill['side'].upper()}"
+            if _has_recent_event_title("verified_liquidation", title, window=timedelta(minutes=10)):
+                continue
+            lines = [
+                f"<b>{title}</b>",
+                f"Watched wallet · {_format_usd_short(fill['size_usd'])} filled at {_format_price(fill['price'])}",
+                f"Observed {_observation_label(datetime.fromisoformat(fill['event_at']))}",
+            ]
+            if item := await _dispatch("verified_liquidation", title, lines, fill):
+                created.append(item)
+                break
+
+        risks = fresh_liquidation_risks(now)
+        for asset in DIGEST_ASSETS:
+            for side in ("long", "short"):
+                members = {row.trader_address: row for row in risks
+                           if row.asset == asset and row.side.value == side
+                           and row.distance_pct <= LIQ_PROXIMITY_DANGER_PCT}
+                total = sum(row.size_usd for row in members.values())
+                title = f"LIQ DANGER · {asset} {side.upper()} CLUSTER"
+                has_fill = any(fill["asset"] == asset and fill["side"] == side for fill in fills)
+                if has_fill or len(members) < 2 or total < 10_000_000 or _has_recent_event_title(
+                    "liq_cluster_danger", title, window=LIQ_PROXIMITY_COOLDOWN,
+                ):
+                    continue
+                closest = min(members.values(), key=lambda row: row.distance_pct)
+                low = min(row.liquidation_px for row in members.values())
+                high = max(row.liquidation_px for row in members.values())
+                payload = {
+                    "id": f"{asset}:{side}:{int(now.timestamp()) // 21600}",
+                    "asset": asset, "side": side, "size_usd": total,
+                    "positions": [row.model_dump(mode="json") for row in members.values()],
+                }
+                lines = [
+                    f"<b>{title}</b>",
+                    f"{len(members)} tracked wallets · {_format_usd_short(total)} in open positions",
+                    f"Mark {_format_price(closest.mark_price)} · liq {_format_price(low)}–{_format_price(high)}",
+                    f"Closest position {closest.distance_pct:.1f}% away",
+                ]
+                if item := await _dispatch("liq_cluster_danger", title, lines, payload):
+                    created.append(item)
+                break
+
+        for alert in sorted(source, key=lambda row: abs(row.size_delta_usd or 0), reverse=True):
+            execution = alert.execution
+            tick = store.market_ticks.get(alert.asset, {})
+            market_oi = (tick.get("open_interest") or 0) * (tick.get("mark_price") or 0)
+            if (alert.asset not in DIGEST_ASSETS or alert.position_change != "flip"
+                    or not execution or not execution.verified or not execution.tx_hashes
+                    or _alert_is_stale(alert, max_age_minutes=5)
+                    or not _fresh_observation(tick.get("updated_at"), now, PILOT_MAX_MARK_AGE)
+                    or not isfinite(market_oi) or market_oi <= 0
+                    or execution.notional_usd < max(5_000_000, market_oi * 0.0025)):
+                continue
+            if item := await send_big_whale_move(alert):
+                created.append(item)
+                break
+
+        if digest is not None and _alert_detail_link("channel_digest", {"id": digest.id}):
+            title = f"SESSION RECAP · {digest.label}"
+            previews = {}
+            for entry in digest.items:
+                previews.setdefault(entry.kind, entry.headline)
+            headlines = list(previews.values())[:3]
+            if len(headlines) < 3:
+                other = [entry.headline for entry in digest.items if entry.headline not in headlines]
+                headlines.extend(other[:3 - len(headlines)])
+            lines = [f"<b>{title}</b>", *[f"• {escape(headline)}" for headline in headlines]]
+            if item := await _dispatch("channel_digest", title, lines, {"id": digest.id}):
+                created.append(item)
+    return created
+
+
 async def process_alert_triggers(
     whale_alerts: list[WhaleAlert] | None = None,
     zones: list[LiquidationZone] | None = None,
@@ -1210,6 +1314,10 @@ async def process_alert_triggers(
     Market Brief Telegram fires at Asia 09:00 and US 09:00 (90-minute window, once per slot).
     Strategy-inference spam is intentionally skipped in the default mix.
     """
+    source = whale_alerts if whale_alerts is not None else store.whale_alerts[:200]
+    if settings.telegram_digest_pilot_enabled:
+        return await _quiet_channel_triggers(source, _utcnow())
+
     created: list[AlertHistoryItem] = []
     _ = inferences  # reserved; not mixed into Telegram by default
 
@@ -1231,7 +1339,6 @@ async def process_alert_triggers(
         if liq_item:
             created.append(liq_item)
 
-    source = whale_alerts if whale_alerts is not None else store.whale_alerts[:200]
     pilot_assets = settings.telegram_pilot_assets
     if pilot:
         source = [alert for alert in source if alert.asset in pilot_assets]

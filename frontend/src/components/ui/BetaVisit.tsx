@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 const KEY = "hyperpulse-beta-visit";
-type Event = "session_view" | "telegram_session" | "telegram_evidence" | "evidence_view" | "scorecard_view" | "home_view" | "alerts_view";
+type Event = "session_view" | "telegram_session" | "telegram_evidence" | "evidence_view" | "scorecard_view" | "home_view" | "alerts_view" | "telegram_digest" | "digest_view";
 
 export function BetaVisit({ event, subject = "", showControl = true }: { event: Event; subject?: string; showControl?: boolean }) {
   const [visitor, setVisitor] = useState<string | null>(null);

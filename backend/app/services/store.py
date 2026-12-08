@@ -67,7 +67,7 @@ def _alert_filter_fields(event_type: str, payload: dict | None) -> tuple[str | N
             size = execution.get("notional_usd")
         if not isinstance(size, (int, float)) or size <= 0:
             size = payload.get("size_delta_usd")
-    elif event_type in {"liq_proximity", "squeeze_risk"}:
+    elif event_type in {"liq_proximity", "squeeze_risk", "liq_cluster_danger", "verified_liquidation"}:
         size = payload.get("size_usd")
     return asset, abs(size) if type(size) in (int, float) and math.isfinite(size) and size else None
 
@@ -78,6 +78,8 @@ def _alert_history_item(row: AlertRow) -> AlertHistoryItem:
     except (ValueError, TypeError):
         payload = None
     item = AlertHistoryItem.model_validate(row, from_attributes=True)
+    if row.event_type == "channel_digest" and isinstance(payload, dict):
+        item.digest_id = payload.get("id")
     item.asset, item.event_size_usd = _alert_filter_fields(
         row.event_type, payload if isinstance(payload, dict) else None,
     )

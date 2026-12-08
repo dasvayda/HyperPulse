@@ -9,10 +9,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
 from app.db import SessionLocal
-from app.models.orm import BetaVisitRow, BriefSessionRow
+from app.models.orm import AlertDigestRow, BetaVisitRow, BriefSessionRow
 
 
-_TELEGRAM_EVENTS = {"telegram_session", "telegram_evidence"}
+_TELEGRAM_EVENTS = {"telegram_session", "telegram_evidence", "telegram_digest"}
 _RETURN_WINDOW = timedelta(days=7)
 
 
@@ -20,7 +20,7 @@ class BetaVisit(BaseModel):
     visitor: UUID
     event: Literal[
         "session_view", "telegram_session", "telegram_evidence",
-        "evidence_view", "scorecard_view", "home_view", "alerts_view",
+        "evidence_view", "scorecard_view", "home_view", "alerts_view", "telegram_digest", "digest_view",
     ]
     subject: str = Field(max_length=64, pattern=r"^[a-z0-9:-]*$")
 
@@ -34,6 +34,10 @@ def record_visit(visit: BetaVisit, *, now=None) -> None:
         if visit.event in {"session_view", "telegram_session"}:
             session = db.get(BriefSessionRow, visit.subject)
             if not session or not session.published_at:
+                return
+        if visit.event in {"telegram_digest", "digest_view"}:
+            digest = db.get(AlertDigestRow, visit.subject)
+            if digest is None:
                 return
         db.add(BetaVisitRow(id=key, visitor=visitor, event=visit.event, subject=visit.subject,
                             day=day, visited_at=now))
@@ -104,6 +108,7 @@ def visit_summary(days: int, *, now=None) -> dict:
         ),
         "telegram_evidence_browsers": len(arrival_browsers["telegram_evidence"]),
         "telegram_session_browsers": len(arrival_browsers["telegram_session"]),
+        "telegram_digest_browsers": len(arrival_browsers["telegram_digest"]),
         "telegram_arrival_browsers": len(arrivals),
         "telegram_landings": telegram_landings,
         "telegram_mature_7d_cohort_browsers": len(mature_arrivals),

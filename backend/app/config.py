@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     # Telegram
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    telegram_digest_pilot_enabled: bool = False
+    telegram_digest_session: Literal["asia", "us"] = "asia"
+    telegram_digest_retention_days: int = 7
     telegram_priority_pilot_enabled: bool = False
     telegram_priority_assets: str = "BTC,HYPE"
     telegram_priority_min_move_usd: float = 2_000_000
