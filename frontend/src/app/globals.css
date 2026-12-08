@@ -51,6 +51,59 @@ body {
   overflow-wrap: anywhere;
 }
 
+.home-overview {
+  container: home-overview / inline-size;
+}
+
+.home-market-watch {
+  container: market-watch / inline-size;
+}
+
+.home-cohort {
+  container: home-cohort / inline-size;
+}
+
+@container home-overview (min-width: 72rem) {
+  .home-overview-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(19rem, 27%);
+    align-items: start;
+  }
+}
+
+@container market-watch (min-width: 34rem) {
+  .home-watch-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container market-watch (min-width: 46rem) {
+  .home-watch-events {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .home-watch-events > * + * {
+    border-inline-start: 1px solid var(--color-border-subtle);
+    padding-inline-start: 1rem;
+  }
+}
+
+@container home-cohort (min-width: 46rem) {
+  .home-cohort-assets {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .home-cohort-assets > li {
+    border: 0;
+    padding-block: 0;
+  }
+
+  .home-cohort-assets > li + li {
+    border-inline-start: 1px solid var(--color-border-subtle);
+    padding-inline-start: 1rem;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

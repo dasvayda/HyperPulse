@@ -11,9 +11,38 @@ function percent(value: number) {
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(digits)}%`;
 }
 
-export function PaperPortfolioStatus({ summary, scope }: { summary: PaperPortfolioSummary; scope: string }) {
+function isEvaluationPaused(summary: PaperPortfolioSummary) {
   const checkAge = Date.now() - Date.parse(summary.evaluation_checked_at ?? "");
-  const waiting = summary.evaluation_paused || !Number.isFinite(checkAge) || checkAge > 10 * 60 * 1000;
+  return summary.evaluation_paused || !Number.isFinite(checkAge) || checkAge > 10 * 60 * 1000;
+}
+
+export function PaperPortfolioPreview({ summary, loading = false }: {
+  summary: PaperPortfolioSummary | null;
+  loading?: boolean;
+}) {
+  const recorded = Boolean(summary?.last_evaluated_at);
+  return <section aria-labelledby="home-paper-portfolio" className="rounded-xl border border-border bg-bg-surface p-4 sm:p-5">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <h2 id="home-paper-portfolio" className="text-base font-semibold text-text-primary">Paper Portfolio</h2>
+      <Link href="/performance" className="text-xs text-accent hover:underline">Full performance →</Link>
+    </div>
+    <p className="mt-1 text-xs text-text-muted">Simulated strategy · Top 5 whale signals</p>
+    {summary && recorded ? <>
+      <p className="mt-3 text-xl font-semibold tabular-nums">{usd.format(summary.initial_cash)} → {usd.format(summary.nav)}</p>
+      <p className={`mt-1 text-sm tabular-nums ${summary.return_pct < 0 ? "text-negative" : summary.return_pct > 0 ? "text-positive" : "text-text-muted"}`}>
+        {percent(summary.return_pct)} net after costs
+      </p>
+      <p className="mt-2 text-xs text-text-muted">Last evaluation <LocalDateTime value={summary.last_evaluated_at} /></p>
+      {isEvaluationPaused(summary) ? <p className="mt-1 text-xs text-text-muted">Paused · showing the last recorded results</p>
+        : !summary.minimum_sample_met ? <p className="mt-1 text-xs text-text-muted">Limited sample · {summary.observed_hour_buckets} hourly evaluations</p> : null}
+    </> : <p className="mt-3 text-sm text-text-muted" role={loading ? "status" : undefined}>
+      {loading ? "Loading recorded performance…" : summary ? "Waiting for the first recorded evaluation." : "Recorded performance unavailable."}
+    </p>}
+  </section>;
+}
+
+export function PaperPortfolioStatus({ summary, scope }: { summary: PaperPortfolioSummary; scope: string }) {
+  const waiting = isEvaluationPaused(summary);
   const pause = summary.pause_reason;
   const settlement = pause?.match(/^Waiting for ([A-Z]+) funding\/mark at (.+)$/);
   return <section className="mb-6 rounded-xl border border-border bg-bg-surface p-5" aria-label="Paper portfolio status">

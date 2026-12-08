@@ -37,26 +37,28 @@ export function CohortBiasPanel({ data }: { data: CohortBiasResponse }) {
   }).sort((a, b) => b.gap - a.gap).slice(0, 3);
 
   return (
-    <section aria-labelledby="cohort-splits-title" className="rounded-xl border border-border bg-bg-surface p-5">
+    <section aria-labelledby="cohort-splits-title" className="home-cohort rounded-xl border border-border bg-bg-surface p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <h2 id="cohort-splits-title" className="text-base font-semibold text-text-primary">Smart vs Rest</h2>
         <Link href="/insights#cohort-heatmap" className="text-xs text-accent hover:underline">View full heatmap →</Link>
       </div>
       <p className="mt-2 text-xs text-text-muted">
-        Biggest positioning gaps among top-volume markets. Compares the {data.smart_n} largest tracked wallets by account value with the rest of the tracked sample. Bars show the <span className="text-positive">long</span> and <span className="text-negative">short</span> share of position value.
+        Biggest gaps by position value. Smart is the {data.smart_n} largest tracked wallets by account value.
       </p>
       {rows.length ? (
-        <ul className="mt-4 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
+        <ul className="home-cohort-assets mt-3 grid">
           {rows.map(({ row, smart, rest, gap }) => (
-            <li key={row.asset} className="space-y-3 rounded-lg border border-border-subtle bg-bg-primary p-3">
+            <li key={row.asset} className="min-w-0 space-y-2 border-b border-border-subtle py-2.5 last:border-b-0 last:pb-0">
               <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <h3 className="text-sm font-semibold text-text-primary">{row.asset}</h3>
                 <span className="text-xs tabular-nums text-text-muted" title="Difference in long share between groups">
                   {Number(gap.toFixed(1))} pp gap
                 </span>
               </div>
-              <PositionMix label="Largest wallets" long={smart} notional={row.smart_notional_usd} wallets={row.smart_whales} />
-              <PositionMix label="Other tracked wallets" long={rest} notional={row.rest_notional_usd} wallets={row.rest_whales} />
+              <div className="grid grid-cols-2 gap-3">
+                <PositionMix label="Smart" long={smart} notional={row.smart_notional_usd} wallets={row.smart_whales} />
+                <PositionMix label="Rest" long={rest} notional={row.rest_notional_usd} wallets={row.rest_whales} />
+              </div>
             </li>
           ))}
         </ul>

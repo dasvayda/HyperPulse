@@ -26,6 +26,7 @@ import { CohortBiasPanel } from "@/components/ui/CohortBiasPanel";
 import { ScoreMeter } from "@/components/ui/ScoreMeter";
 import { pulseChipLabel } from "@/components/ui/PulseBar";
 import { marketBriefPreview } from "@/lib/market-brief-preview";
+import { PaperPortfolioPreview } from "@/components/ui/PaperPortfolioCard";
 import { HomeMarketWatch } from "@/components/ui/HomeMarketWatch";
 import {
   getWhaleAlerts,
@@ -44,6 +45,7 @@ import {
   getCohortBias,
   getMarketPulse,
   getFearGreed,
+  getPaperPortfolioSummary,
   formatUsd,
   formatTimeAgo,
   formatConfidence,
@@ -66,7 +68,7 @@ async function BriefTeaser() {
   const brief = await getMarketBrief().catch(() => null);
   const preview = marketBriefPreview(brief);
   return (
-    <Link href="/insights" aria-label="Market Brief — read the full analysis" className="mb-4 block rounded-xl border border-border bg-bg-elevated/40 p-4 hover:border-accent/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent transition-colors">
+    <Link href="/insights" aria-label="Market Brief — read the full analysis" className="block rounded-xl border border-border bg-bg-elevated/40 p-4 hover:border-accent/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent transition-colors">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[10px] uppercase tracking-wide text-text-dim">Market Brief · Read</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -76,8 +78,8 @@ async function BriefTeaser() {
           </Badge> : null}
         </div>
       </div>
-      <p className="text-sm font-medium text-text-primary leading-relaxed">{preview.read}</p>
-      {preview.caution ? <p className="mt-2 text-xs text-text-muted leading-relaxed"><span className="text-text-dim">Watch out · </span>{preview.caution}</p> : null}
+      <p className="max-w-[80ch] text-sm font-medium text-text-primary leading-relaxed">{preview.read}</p>
+      {preview.caution ? <p className="mt-2 max-w-[80ch] text-xs text-text-muted leading-relaxed"><span className="text-text-dim">Watch out · </span>{preview.caution}</p> : null}
       {preview.context ? <p className="mt-3 border-t border-border pt-3 text-xs text-text-dim leading-relaxed">{preview.context}</p> : null}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-text-dim">Tracked whales · {brief ? formatTimeAgo(brief.as_of) : "Brief unavailable"}</span>
@@ -88,7 +90,14 @@ async function BriefTeaser() {
   );
 }
 
+async function HomePaperPortfolio({ summary }: {
+  summary: Promise<Awaited<ReturnType<typeof getPaperPortfolioSummary>> | null>;
+}) {
+  return <PaperPortfolioPreview summary={await summary} />;
+}
+
 export default async function HomePage() {
+  const paperSummary = getPaperPortfolioSummary().catch(() => null);
   const [
     alerts,
     zones,
@@ -209,14 +218,24 @@ export default async function HomePage() {
         description="Check your market before your next trade."
       />
 
-      <HomeMarketWatch markets={watchedMarkets} alerts={alerts} zones={zones} sample={liquidationSample}
-        market={market} pulse={marketPulse} asOf={asOf}
-        whalesCurrent={whaleCollection?.status === "ok" && whaleAge >= 0 && whaleAge <= 3 * 60 * 1000} />
-
-      <Suspense fallback={<p role="status" className="mb-4 text-sm text-text-muted">Loading Market Brief…</p>}>
-        <BriefTeaser />
-      </Suspense>
-      <div className="mb-8"><CohortBiasPanel data={cohortBias} /></div>
+      <div className="home-overview mb-8">
+        <div className="home-overview-grid grid gap-4">
+          <div className="flex min-w-0 flex-col gap-4">
+            <HomeMarketWatch markets={watchedMarkets} alerts={alerts} zones={zones} sample={liquidationSample}
+              market={market} pulse={marketPulse} asOf={asOf}
+              whalesCurrent={whaleCollection?.status === "ok" && whaleAge >= 0 && whaleAge <= 3 * 60 * 1000} />
+            <Suspense fallback={<p role="status" className="text-sm text-text-muted">Loading Market Brief…</p>}>
+              <BriefTeaser />
+            </Suspense>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4">
+            <Suspense fallback={<PaperPortfolioPreview loading summary={null} />}>
+              <HomePaperPortfolio summary={paperSummary} />
+            </Suspense>
+            <CohortBiasPanel data={cohortBias} />
+          </div>
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8">
         <section className="rounded-xl border border-border bg-bg-surface p-5 lg:col-span-2">

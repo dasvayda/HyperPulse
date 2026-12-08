@@ -23,7 +23,7 @@ function PositionChange({ alert, stale, market, asOf }: { alert?: WhaleAlert; st
   const at = alert && (alert.position_observed_at ?? alert.timestamp);
   const action = alert?.position_change ? actions[alert.position_change] : "updated";
   const amount = alert?.execution?.verified ? alert.execution.notional_usd : Math.abs(alert?.size_delta_usd ?? 0);
-  return <div className="border-t border-border pt-3">
+  return <div className="min-w-0">
     <p className="text-xs text-text-muted">Latest tracked whale move</p>
     {alert && at ? <>
       <p className="mt-1 text-sm font-semibold text-text-primary">
@@ -74,7 +74,7 @@ export function HomeMarketWatch({ markets, alerts, zones, sample, market, pulse,
   const observedEmpty = coverage?.status === "ok" || coverage?.status === "partial";
   const funding = tick?.funding_rate;
 
-  return <section aria-labelledby="home-market-watch" className="mb-6 rounded-xl border border-border bg-bg-surface p-4 sm:p-5">
+  return <section aria-labelledby="home-market-watch" className="home-market-watch rounded-xl border border-border bg-bg-surface p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="home-market-watch" className="text-base font-semibold text-text-primary">Market watch</h2>
       <div role="group" aria-label="Market view" className="flex gap-1">
@@ -87,7 +87,7 @@ export function HomeMarketWatch({ markets, alerts, zones, sample, market, pulse,
       </div>
     </div>
 
-    <dl className="my-3 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={`${choice} metrics`}>
+    <dl className="home-watch-metrics my-3 grid grid-cols-2 gap-2" aria-label={`${choice} metrics`}>
       {all ? <>
         <Metric label="Top asset by 24h volume">{fresh && market.top_asset ? market.top_asset : "—"}</Metric>
         <Metric label={`24h volume (${pulse.scope})`}>{fresh && pulse.vol_usd_24h > 0 ? formatUsd(pulse.vol_usd_24h) : "—"}</Metric>
@@ -104,8 +104,8 @@ export function HomeMarketWatch({ markets, alerts, zones, sample, market, pulse,
       Hyperliquid · {observedAt ? <><time dateTime={observedAt} title={observedAt}>{formatTimeAgo(observedAt, asOf)}</time>{fresh ? "" : " · Delayed"}</> : "Market snapshot unavailable"}
     </p>
 
-    <PositionChange alert={latestMove} stale={!whalesCurrent} market={choice} asOf={asOf} />
-    <div className="mt-3 grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+    <div className="home-watch-events grid gap-4 border-t border-border pt-3">
+      <PositionChange alert={latestMove} stale={!whalesCurrent} market={choice} asOf={asOf} />
       <div>
         <Link href="/liquidations#tracked-liquidation-zones" className="text-xs text-accent hover:underline">Tracked liquidation risk →</Link>
         <p className="mt-1 text-sm text-text-primary">
