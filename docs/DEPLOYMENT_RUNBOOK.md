@@ -424,3 +424,19 @@ can freeze recaps without sending Telegram. Beta access rules apply to links.
   opted-in digest arrivals and 7-day returns, and channel membership changes.
   Ask recipients which alerts were worth checking. Public pricing and personal
   coin filters require a separate rollout after the trial.
+
+### Liquidation warning follow-ups
+
+Warning evidence shows one hour of subsequent wallet activity on demand.
+A confirmed position exit, reopen and liquidation are distinct states. A
+crossed warning price without a confirmed fill stays unconfirmed. Fill reads
+are limited to the wallet(s) named in the selected warning and have a short
+cache. Alerts older than seven days do not issue a new lookup.
+
+The shared Telegram pilot uses the existing fixed liquidation stream.
+Verified fills from the same wallet, asset, side and transaction are summed
+before applying the $1M floor. A matched follow-up requires uninterrupted
+stream coverage from the warning to the liquidation. A saved exit boundary
+makes the new position explicit. The stream retains only position exit
+boundaries for BTC, ETH and HYPE for seven days. There is no new wallet
+subscription or periodic REST scan.

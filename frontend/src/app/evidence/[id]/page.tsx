@@ -4,14 +4,36 @@ import { timingSafeEqual } from "node:crypto";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/DataTable";
 import { matchesBetaLogin } from "@/lib/beta-access";
+import { LocalDateTime } from "@/components/ui/LocalDateTime";
 import { BetaVisit } from "@/components/ui/BetaVisit";
 import { whaleEvidenceSummary } from "@/lib/whale-evidence";
 
 export const dynamic = "force-dynamic";
 
+const outcomeLabels: Record<string, string> = {
+  original_liquidation: "Warned position liquidated",
+  reentry_liquidation: "Liquidation after re-entry",
+  closed_reentered: "Warned position closed, then reopened",
+  closed: "Warned position closed",
+  reduced: "Position reduced",
+  risk_eased: "Liquidation risk eased in the latest observation",
+  level_crossed: "Warning price crossed · liquidation unconfirmed",
+  unconfirmed: "Liquidation unconfirmed",
+};
+
+type LiquidationOutcome = {
+  from: string; until: string;
+  positions: {
+    wallet: string; asset: string; side: string; status: string;
+    events: { id: string; event_at: string; size_usd: number; quantity: number;
+      tx_hash: string; remaining_quantity: number; partial: boolean; relation: string }[];
+  }[];
+};
+
 type Evidence = {
   kind: string; created_at: string;
   inputs: Record<string, unknown>;
+  liquidation_outcome?: LiquidationOutcome;
   outputs?: { event_type?: string; title?: string; message?: string };
   context: {
     scope: string; rank_policy: string;
@@ -61,6 +83,10 @@ export default async function EvidencePage({ params, searchParams }: {
   const whale = evidence?.kind === "alert" && isWhaleMove ? whaleEvidenceSummary(evidence.inputs) : null;
   const usd = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(n);
   const fromTelegram = (await searchParams).from === "telegram";
+  const outcome = evidence?.liquidation_outcome;
+  const trigger = evidence?.inputs.trigger as { warning_evidence_id?: string; tx_hash?: string } | undefined;
+  const priorWarning = trigger?.warning_evidence_id;
+  const verifiedTx = eventType === "verified_liquidation" ? trigger?.tx_hash : undefined;
   return <DashboardLayout>
     <PageHeader title="Signal evidence" description="Saved inputs at the time of this read. Current rankings may differ." />
     {!evidence || !context ? <p className="text-text-muted">Evidence unavailable or access is restricted. No current data has been substituted.</p> :
@@ -82,6 +108,31 @@ export default async function EvidencePage({ params, searchParams }: {
             .filter(line => line && line !== evidence.outputs?.title && !line.startsWith("<a "))
             .map((line, i) => <p key={i}>{line}</p>)}
         </div> : null}
+        {priorWarning && /^[0-9a-f]{64}$/.test(priorWarning) ? (
+          <Link href={`/evidence/${priorWarning}`} className="text-accent hover:underline">View the earlier risk warning →</Link>
+        ) : null}
+        {verifiedTx && /^0x[0-9a-f]{64}$/i.test(verifiedTx) ? (
+          <a href={`https://hypurrscan.io/tx/${verifiedTx}`} className="block text-accent hover:underline">View verified liquidation transaction →</a>
+        ) : null}
+        {outcome ? <section className="space-y-3 border-b border-border pb-5" aria-labelledby="outcome-heading">
+          <h2 id="outcome-heading" className="text-base font-semibold text-text-primary">After the liquidation warning</h2>
+          <p><LocalDateTime value={outcome.from} /> – <LocalDateTime value={outcome.until} /></p>
+          <ul className="divide-y divide-border">
+            {outcome.positions.map(position => <li key={`${position.wallet}:${position.asset}:${position.side}`} className="space-y-1.5 py-3">
+              <Link className="text-accent hover:underline" href={`/traders/${position.wallet}`}>
+                {position.wallet.slice(0, 6)}…{position.wallet.slice(-4)} · {position.asset} {position.side}
+              </Link>
+              <p className="font-medium text-text-primary">{outcomeLabels[position.status] ?? outcomeLabels.unconfirmed}</p>
+              {position.events.map(event => <div key={event.id} className="space-y-1">
+                <p>{event.relation === "reentered" ? "Re-entered position · " : ""}
+                  {event.partial ? "Partial liquidation" : "Full liquidation"} · {usd(event.size_usd)} · <LocalDateTime value={event.event_at} />
+                </p>
+                <p>Remaining after the event: {event.remaining_quantity.toLocaleString(undefined, { maximumFractionDigits: 8 })} {position.asset}</p>
+                <a className="text-accent hover:underline" href={`https://hypurrscan.io/tx/${event.tx_hash}`}>View verified transaction →</a>
+              </div>)}
+            </li>)}
+          </ul>
+        </section> : null}
         {process.env.BETA_METRICS_ENABLED === "true" ? <BetaVisit event={fromTelegram && evidence.kind === "alert" ? "telegram_evidence" : "evidence_view"} subject={id} /> : null}
         <p>Saved {evidence.created_at} · {evidence.kind} · Tracked wallet sample</p>
         <p>Liquidations: {context.liquidation_coverage.status} · {context.liquidation_coverage.scope} · {context.liquidation_coverage.gap ? "Coverage has gaps" : "Observed window complete"}. Market-wide coverage unavailable.</p>

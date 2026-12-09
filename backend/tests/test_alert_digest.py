@@ -69,7 +69,7 @@ def test_quiet_mode_sends_observed_fill_and_recap_but_not_single_wallet_watch(mo
     ))
     monkeypatch.setattr(alert_digest, "verified_fills", lambda *args, **kwargs: [
         {"id": "verified-fill", "asset": "HYPE", "side": "long", "size_usd": 2_000_000,
-         "price": 32.2, "event_at": NOW.isoformat()},
+         "price": 32.2, "event_at": (NOW - timedelta(seconds=30)).isoformat()},
     ])
     monkeypatch.setattr(alert_digest, "fresh_liquidation_risks", lambda *args: [
         LiqProximityRow(

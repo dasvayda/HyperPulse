@@ -119,14 +119,16 @@ def list_session_briefs(limit: int = Query(12, ge=1, le=30)) -> list[dict]:
 
 
 @router.get("/evidence/{evidence_id}", dependencies=[Depends(require_evidence_access)])
-def get_evidence(evidence_id: str):
+async def get_evidence(evidence_id: str):
     from app.services.evidence import retrieve
+    from app.services.liquidation_outcomes import resolve_warning
     if len(evidence_id) != 64 or any(c not in "0123456789abcdef" for c in evidence_id):
         raise HTTPException(status_code=404, detail="Evidence unavailable")
-    result = retrieve(evidence_id)
+    result = await asyncio.to_thread(retrieve, evidence_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Evidence unavailable")
-    return result
+    outcome = await resolve_warning(result)
+    return {**result, "liquidation_outcome": outcome} if outcome else result
 
 
 @router.get("/liquidations/verified")

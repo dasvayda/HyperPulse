@@ -1227,17 +1227,36 @@ async def _quiet_channel_triggers(source: list[WhaleAlert], now: datetime) -> li
             return created
 
         # Keep risk and fills on the fast path. The recap has a separate once-per-slot key.
+        from app.services.liquidation_outcomes import match_prior_warning
+
         fills = await asyncio.to_thread(verified_fills, now, max_age=timedelta(minutes=5))
         for fill in sorted(fills, key=lambda row: row["size_usd"], reverse=True):
-            title = f"VERIFIED LIQUIDATION · {fill['asset']} {fill['side'].upper()}"
+            at = datetime.fromisoformat(fill["event_at"])
+            if now - at < timedelta(seconds=15):
+                continue
+            linked = await asyncio.to_thread(match_prior_warning, fill)
+            prior_evidence, relation = linked or (None, None)
+            asset, side = fill["asset"], fill["side"].upper()
+            title = f"VERIFIED LIQUIDATION · {asset} {side}"
             if _has_recent_event_title("verified_liquidation", title, window=timedelta(minutes=10)):
                 continue
+            label = "Partial liquidation" if fill.get("partial") else "Full liquidation" if fill.get("partial") is False else "Liquidation"
             lines = [
                 f"<b>{title}</b>",
-                f"Watched wallet · {_format_usd_short(fill['size_usd'])} filled at {_format_price(fill['price'])}",
-                f"Observed {_observation_label(datetime.fromisoformat(fill['event_at']))}",
+                f"{label} · {_format_usd_short(fill['size_usd'])} filled at {_format_price(fill['price'])}",
+                f"Observed {_observation_label(at)}",
             ]
-            if item := await _dispatch("verified_liquidation", title, lines, fill):
+            if fill.get("remaining_quantity") is not None:
+                lines.append(f"Remaining at this event: {fill['remaining_quantity']:,.5g} {asset}")
+            if prior_evidence:
+                lines.append("Follow-up to the earlier risk warning." if relation == "original"
+                             else "Earlier position closed. A reopened position was liquidated.")
+                origin = _explorer_base(settings.public_app_url)
+                if origin:
+                    prior = f"{origin}/evidence/{prior_evidence}?from=telegram"
+                    lines.append(f'<a href="{escape(prior, quote=True)}">View the earlier warning</a>')
+            payload = {**fill, "warning_evidence_id": prior_evidence, "position_relation": relation}
+            if item := await _dispatch("verified_liquidation", title, lines, payload):
                 created.append(item)
                 break
 

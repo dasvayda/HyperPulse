@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models.orm import (
     AlertDigestRow, AlertRow, BriefSessionRow, EvidenceRow, InferenceRow, MarketBriefRow,
-    MarketSnapshotRow, PulseResultRow, PulseSignalRow,
+    LiquidationPositionExitRow, MarketSnapshotRow, PulseResultRow, PulseSignalRow,
 )
 
 logger = logging.getLogger(__name__)
@@ -59,6 +59,9 @@ def candidates(db, cutoff, now):
         "inference_results": (InferenceRow, inferences),
         "pulse_signals": (PulseSignalRow, pulses),
         "signal_evidence": (EvidenceRow, evidence),
+        "liquidation_position_exits": (LiquidationPositionExitRow, db.query(LiquidationPositionExitRow.id).filter(
+            LiquidationPositionExitRow.event_at < now - timedelta(days=7),
+        )),
         "alert_digests": (AlertDigestRow, db.query(AlertDigestRow.id).filter(AlertDigestRow.expires_at <= now)),
     }
 
@@ -78,7 +81,7 @@ def run_retention(*, now=None, apply=True, session_factory=SessionLocal):
         max_batches = max(1, min(100, settings.retention_max_batches))
         counts = {}
         with session_factory() as db:
-            for name in ("market_snapshots", "inference_results", "pulse_signals", "signal_evidence", "alert_digests"):
+            for name in ("market_snapshots", "inference_results", "pulse_signals", "signal_evidence", "alert_digests", "liquidation_position_exits"):
                 counts[name] = 0
                 for _ in range(max_batches if apply else 1):
                     if db.bind.dialect.name == "postgresql":

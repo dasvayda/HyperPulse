@@ -60,6 +60,17 @@ class VerifiedLiquidationRow(Base):
     raw_json: Mapped[str] = mapped_column(Text)
 
 
+class LiquidationPositionExitRow(Base):
+    __tablename__ = "liquidation_position_exits"
+    __table_args__ = (Index("ix_liq_exit_wallet_asset_time", "wallet", "asset", "event_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    wallet: Mapped[str] = mapped_column(String(64))
+    asset: Mapped[str] = mapped_column(String(32))
+    side: Mapped[str] = mapped_column(String(16))
+    event_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class LiquidationQuarantineRow(Base):
     __tablename__ = "liquidation_quarantine"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)

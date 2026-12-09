@@ -9,7 +9,9 @@ from datetime import datetime, timedelta, timezone
 
 from app.config import settings
 from app.db import SessionLocal
-from app.models.orm import LiquidationCoverageRow, LiquidationQuarantineRow, VerifiedLiquidationRow
+from app.models.orm import (
+    LiquidationCoverageRow, LiquidationPositionExitRow, LiquidationQuarantineRow, VerifiedLiquidationRow,
+)
 
 LARGE_FILL_MIN_USD = 1_000_000
 
@@ -68,6 +70,39 @@ def normalize_fill(wallet: str, fill: dict, *, received_at: datetime | None = No
                 raw_json=json.dumps({"schema_version": 1, "source": "hyperliquid.userFills", "fill": fill}, allow_nan=False))
 
 
+def position_amounts(fill: dict) -> tuple[float, float] | None:
+    try:
+        before, quantity = float(fill["startPosition"]), float(fill["sz"])
+        if fill["side"] not in {"A", "B"} or quantity <= 0 or not all(map(math.isfinite, (before, quantity))):
+            return None
+        after = before + quantity * (1 if fill["side"] == "B" else -1)
+        return before, 0.0 if abs(after) <= 1e-8 else after
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _remember_position_exit(db, wallet: str, fill: dict) -> None:
+    amounts = position_amounts(fill)
+    asset, timestamp, tid = fill.get("coin"), fill.get("time"), fill.get("tid")
+    if (amounts is None or asset not in {"BTC", "ETH", "HYPE"}
+            or type(timestamp) is not int or timestamp <= 0 or type(tid) is not int):
+        return
+    before, after = amounts
+    if not before or before * after > 0:
+        return
+    try:
+        at = datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc)
+    except (OverflowError, ValueError, OSError):
+        return
+    if not utcnow() - timedelta(days=7) <= at <= utcnow() + timedelta(seconds=30):
+        return
+    key = hashlib.sha256(f"{wallet}:{asset}:{timestamp}:{tid}".encode()).hexdigest()
+    if db.get(LiquidationPositionExitRow, key) is None:
+        db.add(LiquidationPositionExitRow(id=key, wallet=wallet.lower(), asset=asset,
+               side="long" if before > 0 else "short", event_at=at))
+        db.flush()
+
+
 def ingest(wallet: str, fills: list[dict]) -> tuple[int, int]:
     accepted = rejected = 0
     with SessionLocal() as db:
@@ -75,6 +110,7 @@ def ingest(wallet: str, fills: list[dict]) -> tuple[int, int]:
             if not isinstance(fill, dict):
                 rejected += 1
                 continue
+            _remember_position_exit(db, wallet, fill)
             if "liquidation" not in fill:
                 continue
             marker = fill["liquidation"]
@@ -133,6 +169,37 @@ def _public_fill(row: VerifiedLiquidationRow) -> dict:
             "tx_hash": json.loads(row.raw_json)["fill"]["hash"]}
 
 
+def group_liquidation_fills(fills: list[dict]) -> list[dict]:
+    """Sum distinct verified fills from one transaction for one wallet/asset/side."""
+    groups: dict[tuple[str, ...], list[dict]] = {}
+    seen = set()
+    for fill in fills:
+        if fill["id"] in seen:
+            continue
+        seen.add(fill["id"])
+        key = (fill["wallet"], fill["asset"], fill["side"], fill["tx_hash"], fill["event_at"])
+        groups.setdefault(key, []).append(fill)
+    results = []
+    for key, rows in groups.items():
+        size = sum(row["size_usd"] for row in rows)
+        quantity = sum(row["quantity"] for row in rows)
+        remaining = min(row["remaining_quantity"] for row in rows)
+        results.append({
+            **rows[0], "id": hashlib.sha256(":".join(key).encode()).hexdigest(),
+            "size_usd": round(size, 2), "quantity": round(quantity, 8),
+            "price": size / quantity, "fill_count": len(rows),
+            "remaining_quantity": round(remaining, 8), "partial": remaining > 1e-8,
+        })
+    return sorted(results, key=lambda item: (-item["size_usd"], item["event_at"], item["id"]))
+
+
+def as_event_fill(row) -> dict:
+    item = _public_fill(row)
+    raw = json.loads(row.raw_json)["fill"]
+    _, after = position_amounts(raw)
+    return {**item, "quantity": float(raw["sz"]), "remaining_quantity": abs(after)}
+
+
 def recent_large_fills(
     start: datetime, end: datetime, *, assets: tuple[str, ...],
 ) -> list[dict]:
@@ -147,12 +214,9 @@ def recent_large_fills(
             VerifiedLiquidationRow.wallet.in_(roster),
             VerifiedLiquidationRow.asset.in_(assets),
             VerifiedLiquidationRow.event_at.between(start, end),
-            VerifiedLiquidationRow.size_usd >= LARGE_FILL_MIN_USD,
-        ).order_by(
-            VerifiedLiquidationRow.size_usd.desc(), VerifiedLiquidationRow.event_at.desc(),
-            VerifiedLiquidationRow.id,
-        ).limit(5).all()
-        return [_public_fill(row) for row in rows]
+        ).all()
+        events = group_liquidation_fills([as_event_fill(row) for row in rows])
+        return [event for event in events if event["size_usd"] >= LARGE_FILL_MIN_USD][:5]
 
 
 def summary(hours: int = 1, *, include_large: bool = False) -> dict:
