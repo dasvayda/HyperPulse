@@ -218,9 +218,9 @@ export default async function HomePage() {
         description="Check your market before your next trade."
       />
 
-      <div className="home-overview mb-8">
-        <div className="home-overview-grid grid gap-4">
-          <div className="flex min-w-0 flex-col gap-4">
+      <div className="mb-8">
+        <div className="home-split-grid grid items-start gap-4">
+          <div className="home-overview-primary flex min-w-0 flex-col gap-4">
             <HomeMarketWatch markets={watchedMarkets} alerts={alerts} zones={zones} sample={liquidationSample}
               market={market} pulse={marketPulse} asOf={asOf}
               whalesCurrent={whaleCollection?.status === "ok" && whaleAge >= 0 && whaleAge <= 3 * 60 * 1000} />
@@ -237,7 +237,7 @@ export default async function HomePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8">
+      <div className="home-split-grid grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8">
         <section className="rounded-xl border border-border bg-bg-surface p-5 lg:col-span-2">
           <h2 className="text-base font-semibold">Tracked whale positioning</h2>
           <p className="mt-1 text-xs text-text-muted">
@@ -311,7 +311,7 @@ export default async function HomePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8 items-start">
+      <div className="home-split-grid grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8 items-start">
         <div className="lg:col-span-2 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-semibold text-text-primary">

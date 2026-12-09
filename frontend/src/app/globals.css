@@ -51,8 +51,8 @@ body {
   overflow-wrap: anywhere;
 }
 
-.home-overview {
-  container: home-overview / inline-size;
+.home-readable {
+  container: home-dashboard / inline-size;
 }
 
 .home-market-watch {
@@ -63,10 +63,14 @@ body {
   container: home-cohort / inline-size;
 }
 
-@container home-overview (min-width: 72rem) {
-  .home-overview-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(19rem, 27%);
-    align-items: start;
+@container home-dashboard (min-width: 72rem) {
+  .home-split-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 1rem;
+  }
+
+  .home-overview-primary {
+    grid-column: span 2;
   }
 }
 
