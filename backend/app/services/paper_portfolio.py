@@ -32,7 +32,8 @@ from app.services.ranking import select_smart_money_ranks
 from app.services.store import store
 
 
-STRATEGY_ID = "top5_whale_trend_v2"
+STRATEGY_ID = "top5_whale_trend_v2_1"
+STRATEGY_VERSION = "2.1"
 ASSETS = ("BTC", "ETH", "SOL")
 INITIAL_CASH = 1_000.0
 DISCLOSURE = (
@@ -154,7 +155,7 @@ def _ensure_strategy(db: Session, at: datetime) -> PaperStrategyRow:
     if row is None:
         row = PaperStrategyRow(
             id=STRATEGY_ID,
-            version="2.0",
+            version=STRATEGY_VERSION,
             config_json=CONFIG_JSON,
             config_hash=CONFIG_HASH,
             status="shadow",

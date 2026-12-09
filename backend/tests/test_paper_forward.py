@@ -43,16 +43,22 @@ def signal():
     return later
 
 
-def test_live_mode_ignores_liquidation_failure_and_preserves_v1():
+def test_fresh_run_ignores_liquidation_failure_and_preserves_paused_v2():
     with SessionLocal() as db:
-        db.add(PaperStrategyRow(id="top5_whale_trend_v1", version="1.0", config_hash="frozen", cash=1234))
+        previous_id = "top5_whale_trend_v2"
+        db.add(PaperStrategyRow(id=previous_id, version="2.0", config_hash="frozen", cash=1234))
+        db.add(PaperRunStateRow(strategy_id=previous_id, funding_through=AT - timedelta(days=1),
+                                checked_at=AT, pause_reason="Waiting for BTC funding/mark"))
         db.commit()
     healthy(AT)
     store.collectors["liquidations"] = store.collectors["market"].model_copy(update={"status": "error"})
     assert p.run_paper_portfolio(AT)
     with SessionLocal() as db:
-        assert db.get(PaperStrategyRow, "top5_whale_trend_v1").cash == 1234
-        assert db.get(PaperStrategyRow, p.STRATEGY_ID).version == "2.0"
+        assert db.get(PaperStrategyRow, previous_id).cash == 1234
+        assert db.get(PaperRunStateRow, previous_id).pause_reason == "Waiting for BTC funding/mark"
+        assert db.get(PaperStrategyRow, p.STRATEGY_ID).version == "2.1"
+        assert db.get(PaperStrategyRow, p.STRATEGY_ID).cash == 1000
+        assert db.get(PaperRunStateRow, p.STRATEGY_ID).pause_reason is None
         assert len(db.query(PaperDecisionRow).all()) == 3
 
 
@@ -169,13 +175,17 @@ def test_historical_rates_collector_is_bounded_validated_and_deduplicated(monkey
     monkeypatch.setattr(paper_funding, "_last_attempt", None)
     async def history(request):
         calls.append(request)
-        return [{"coin": request["coin"], "time": int(AT.timestamp() * 1000), "fundingRate": "-0.001"}]
+        delay_ms = 60 if request["coin"] != "SOL" else 60_000
+        return [{"coin": request["coin"], "time": int(AT.timestamp() * 1000) + delay_ms, "fundingRate": "-0.001"}]
     monkeypatch.setattr(paper_funding, "info", history)
-    asyncio.run(paper_funding.collect_paper_funding(AT))
-    asyncio.run(paper_funding.collect_paper_funding(AT))
+    collected_at = AT + timedelta(minutes=2)
+    asyncio.run(paper_funding.collect_paper_funding(collected_at))
+    asyncio.run(paper_funding.collect_paper_funding(collected_at))
     assert len(calls) == 3
     with SessionLocal() as db:
-        assert db.query(PaperFundingRateRow).count() == 3
-    asyncio.run(paper_funding.collect_paper_funding(AT + timedelta(minutes=1)))
+        assert {row.id for row in db.query(PaperFundingRateRow)} == {
+            f"{asset}:{int(AT.timestamp())}" for asset in ("BTC", "ETH")
+        }
+    asyncio.run(paper_funding.collect_paper_funding(collected_at + timedelta(minutes=1)))
     with SessionLocal() as db:
-        assert db.query(PaperFundingRateRow).count() == 3
+        assert db.query(PaperFundingRateRow).count() == 2

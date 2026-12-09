@@ -12,6 +12,7 @@ from app.models.orm import PaperFundingRateRow, PaperRunStateRow, PaperStrategyR
 
 logger = logging.getLogger(__name__)
 _last_attempt: datetime | None = None
+_MAX_SETTLEMENT_DELAY = timedelta(seconds=5)
 
 
 async def collect_paper_funding(at: datetime | None = None) -> None:
@@ -26,7 +27,9 @@ async def collect_paper_funding(at: datetime | None = None) -> None:
     from app.services.paper_forward import aware
     with SessionLocal() as db:
         strategy = db.get(PaperStrategyRow, STRATEGY_ID)
-        start = aware(strategy.started_at) if strategy else now - timedelta(hours=1)
+        first_hour = (aware(strategy.started_at) if strategy else now - timedelta(hours=1)).replace(
+            minute=0, second=0, microsecond=0)
+        start = first_hour
         state = db.get(PaperRunStateRow, STRATEGY_ID)
         if state:
             start = max(start, aware(state.funding_through).replace(minute=0, second=0, microsecond=0))
@@ -35,18 +38,22 @@ async def collect_paper_funding(at: datetime | None = None) -> None:
             with SessionLocal() as db:
                 latest = db.query(PaperFundingRateRow).filter(PaperFundingRateRow.asset == asset).order_by(PaperFundingRateRow.funded_at.desc()).first()
                 # Inclusive overlap deduplicates hourly records, including delayed settlements.
-                since = min(start, aware(latest.funded_at) - timedelta(hours=1)) if latest else start
+                since = max(first_hour, min(start, aware(latest.funded_at) - timedelta(hours=1))) if latest else start
             data = await info({"type": "fundingHistory", "coin": asset,
                                "startTime": int(since.timestamp() * 1000), "endTime": int(now.timestamp() * 1000)})
             with SessionLocal() as db:
                 if not isinstance(data, list):
                     raise ValueError("Invalid funding envelope")
                 for item in data:
-                    if not isinstance(item, dict) or isinstance(item.get("time"), bool) or isinstance(item.get("fundingRate"), bool):
+                    if not isinstance(item, dict) or type(item.get("time")) is not int or isinstance(item.get("fundingRate"), bool):
                         raise ValueError("Invalid funding record")
-                    when = datetime.fromtimestamp(int(item["time"]) / 1000, tz=timezone.utc)
+                    reported_at = datetime.fromtimestamp(item["time"] / 1000, tz=timezone.utc)
+                    # Hyperliquid can publish the settlement milliseconds after the hour.
+                    when = reported_at.replace(minute=0, second=0, microsecond=0)
                     rate = float(item["fundingRate"])
-                    if item.get("coin") != asset or not math.isfinite(rate) or not since <= when <= now or when.minute or when.second or when.microsecond:
+                    if (item.get("coin") != asset or not math.isfinite(rate)
+                            or not since <= when <= reported_at <= now
+                            or reported_at - when > _MAX_SETTLEMENT_DELAY):
                         raise ValueError("Invalid funding record")
                     key = f"{asset}:{int(when.timestamp())}"
                     if not db.get(PaperFundingRateRow, key):
