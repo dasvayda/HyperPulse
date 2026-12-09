@@ -89,10 +89,10 @@ export function HomeMarketWatch({ markets, alerts, zones, sample, market, pulse,
 
     <dl className="home-watch-metrics my-3 grid grid-cols-2 gap-2" aria-label={`${choice} metrics`}>
       {all ? <>
-        <Metric label="Top asset by 24h volume">{fresh && market.top_asset ? market.top_asset : "—"}</Metric>
-        <Metric label={`24h volume (${pulse.scope})`}>{fresh && pulse.vol_usd_24h > 0 ? formatUsd(pulse.vol_usd_24h) : "—"}</Metric>
-        <Metric label={`Open interest (${pulse.scope})`}>{fresh && pulse.oi_usd > 0 ? formatUsd(pulse.oi_usd) : "—"}</Metric>
-        <Metric label="Open interest change · ~1h">{fresh && pulse.oi_delta_pct != null ? formatPct(pulse.oi_delta_pct) : "—"}</Metric>
+        <Metric label="Top asset by 24h volume">{market.top_asset ? market.top_asset : "—"}</Metric>
+        <Metric label={`24h volume (${pulse.scope})`}>{pulse.vol_usd_24h > 0 ? formatUsd(pulse.vol_usd_24h) : "—"}</Metric>
+        <Metric label={`Open interest (${pulse.scope})`}>{pulse.oi_usd > 0 ? formatUsd(pulse.oi_usd) : "—"}</Metric>
+        <Metric label="Open interest change · ~1h">{pulse.oi_delta_pct != null ? formatPct(pulse.oi_delta_pct) : "—"}</Metric>
       </> : <>
         <Metric label={`${choice} mark price`}>{tick ? formatPrice(tick.mark_price, tick.asset) : "—"}</Metric>
         <Metric label="Price change · ~1h">{tick?.price_change_1h_pct != null ? formatPct(tick.price_change_1h_pct) : "—"}</Metric>

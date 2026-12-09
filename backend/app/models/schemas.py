@@ -318,6 +318,7 @@ class FearGreedIndex(BaseModel):
     yesterday_value: int | None = None
     yesterday_classification: str | None = None
     source: str = "cmc"
+    cached: bool = False
     positive: bool | None = None
 
 

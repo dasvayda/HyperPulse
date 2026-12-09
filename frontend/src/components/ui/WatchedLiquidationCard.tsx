@@ -6,11 +6,14 @@ import { largeLiquidationStatus, sampleAmounts, type WatchedLiquidations } from 
 export function LargeLiquidationCard({ sample }: { sample: WatchedLiquidations | null }) {
   const largest = sample?.large_fills?.[0];
   const coverage = largeLiquidationStatus(sample);
+  const minimum = sample?.large_fill_min_usd;
   return <Link href="/liquidations#large-liquidations" className="block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-    <StatCard label="Largest liquidation fill · 24h"
+    <StatCard label="Largest watched liquidation fill · 24h"
       value={largest ? formatUsd(largest.size_usd) : coverage === "Feed unavailable" ? "Unavailable" : "None observed"}
       details={largest ? [{ label: largest.asset, value: largest.side === "long" ? "Long liquidated" : "Short liquidated" }] : []}
-      change={`${sample?.wallets.length ?? 0} watched wallets · ${coverage}${largest ? ` · ${formatTimeAgo(largest.event_at)}` : ""}`} />
+      change={[sample?.wallets.length ? `${sample.wallets.length} watched wallets` : null,
+        minimum ? `${formatUsd(minimum)} minimum per fill` : null, coverage,
+        largest ? formatTimeAgo(largest.event_at) : null].filter(Boolean).join(" · ")} />
   </Link>;
 }
 

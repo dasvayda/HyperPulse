@@ -259,6 +259,7 @@ export interface FearGreedIndex {
   yesterday_value?: number | null;
   yesterday_classification?: string | null;
   source: string;
+  cached?: boolean;
   positive?: boolean | null;
 }
 

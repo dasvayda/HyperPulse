@@ -26,6 +26,9 @@ from app.services.cache import cache_get, cache_set
 logger = logging.getLogger(__name__)
 
 CACHE_KEY = "cmc:fear_greed:v1"
+LAST_GOOD_KEY = "cmc:fear_greed:last_good:v1"
+RETRY_KEY = "cmc:fear_greed:retry:v1"
+LAST_GOOD_TTL_SEC = 24 * 60 * 60
 CACHE_TTL_SEC = 1800  # 30m — slow-moving index; avoid CMC public rate limits
 
 
@@ -67,8 +70,8 @@ def _tone(classification: str) -> bool | None:
     return None
 
 
-def _from_cache() -> FearGreedIndex | None:
-    cached = cache_get(CACHE_KEY)
+def _from_cache(key: str = CACHE_KEY) -> FearGreedIndex | None:
+    cached = cache_get(key)
     if isinstance(cached, dict) and "value" in cached:
         try:
             return FearGreedIndex.model_validate(cached)
@@ -77,56 +80,52 @@ def _from_cache() -> FearGreedIndex | None:
     return None
 
 
+def _last_available() -> FearGreedIndex | None:
+    item = _from_cache() or _from_cache(LAST_GOOD_KEY)
+    return item.model_copy(update={"cached": True}) if item else None
+
+
+async def _historical(client: httpx.AsyncClient) -> tuple[int | None, str | None]:
+    """Yesterday's context is optional even if the provider is slow or unavailable."""
+    try:
+        response = await client.get(_historical_url(), params={"limit": 2}, timeout=2.0)
+        response.raise_for_status()
+        rows = response.json().get("data")
+        if isinstance(rows, list) and len(rows) >= 2:
+            previous = rows[1]
+            value = int(previous["value"])
+            if 0 <= value <= 100:
+                return value, previous.get("value_classification") or None
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
+        logger.debug("CMC Fear & Greed historical snapshot unavailable")
+    return None, None
+
+
 async def fetch_fear_greed(*, force: bool = False) -> FearGreedIndex | None:
     if not force:
-        hit = _from_cache()
-        if hit is not None:
+        if (hit := _from_cache()) is not None:
             return hit
-
-    headers = _headers()
-    try:
-        async with httpx.AsyncClient(timeout=12.0, headers=headers) as client:
-            latest_r = await client.get(_latest_url())
-            if latest_r.status_code == 429:
-                logger.warning("CMC Fear & Greed rate-limited (429); using cache if any")
-                return _from_cache()
-            latest_r.raise_for_status()
-            latest = latest_r.json().get("data") or {}
-
-            yesterday_value: int | None = None
-            yesterday_classification: str | None = None
-            hist_r = await client.get(_historical_url(), params={"limit": 2})
-            if hist_r.status_code == 200:
-                hist = hist_r.json().get("data") or []
-                if isinstance(hist, list) and len(hist) >= 2:
-                    y = hist[1]
-                    try:
-                        yesterday_value = int(y.get("value"))
-                        yesterday_classification = str(y.get("value_classification") or "") or None
-                    except (TypeError, ValueError):
-                        pass
-            elif hist_r.status_code == 429:
-                logger.warning("CMC F&G historical rate-limited; latest only")
-    except Exception as exc:
-        logger.warning("CMC Fear & Greed fetch failed: %s", exc)
-        return _from_cache()
+        if cache_get(RETRY_KEY):
+            return _last_available()
 
     try:
-        value = int(latest.get("value") or 0)
-    except (TypeError, ValueError):
-        return _from_cache()
+        async with httpx.AsyncClient(timeout=4.0, headers=_headers()) as client:
+            response = await client.get(_latest_url())
+            response.raise_for_status()
+            latest = response.json()["data"]
+            item = FearGreedIndex(
+                value=latest["value"],
+                classification=latest["value_classification"],
+                as_of=_parse_ts(latest.get("update_time")) or datetime.now(timezone.utc),
+                positive=_tone(latest["value_classification"]),
+            )
+            item.yesterday_value, item.yesterday_classification = await _historical(client)
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as exc:
+        logger.warning("CMC Fear & Greed latest snapshot unavailable (%s)", type(exc).__name__)
+        cache_set(RETRY_KEY, True, 60)
+        return _last_available()
 
-    classification = str(latest.get("value_classification") or "Neutral")
-    as_of = _parse_ts(latest.get("update_time")) or datetime.now(timezone.utc)
-
-    item = FearGreedIndex(
-        value=value,
-        classification=classification,
-        as_of=as_of,
-        yesterday_value=yesterday_value,
-        yesterday_classification=yesterday_classification,
-        source="cmc",
-        positive=_tone(classification),
-    )
-    cache_set(CACHE_KEY, item.model_dump(mode="json"), CACHE_TTL_SEC)
+    payload = item.model_dump(mode="json")
+    cache_set(CACHE_KEY, payload, CACHE_TTL_SEC)
+    cache_set(LAST_GOOD_KEY, payload, LAST_GOOD_TTL_SEC)
     return item

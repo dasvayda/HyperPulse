@@ -60,7 +60,7 @@ async function FearGreedCard() {
   const item = await getFearGreed().catch(() => null);
   const delta = item?.yesterday_value != null ? item.value - item.yesterday_value : null;
   return <StatCard label="Fear & Greed" value={item ? String(item.value) : "—"}
-    change={item ? `${item.classification} · CMC${delta != null ? ` · ${delta > 0 ? "+" : ""}${delta} vs yesterday (${item.yesterday_value})` : ""}` : "CMC unavailable"}
+    change={item ? `${item.classification} · CMC${item.cached ? ` · Last available ${formatTimeAgo(item.as_of)}` : delta != null ? ` · ${delta > 0 ? "+" : ""}${delta} vs yesterday (${item.yesterday_value})` : ""}` : "CMC temporarily unavailable"}
     positive={(delta != null ? delta === 0 ? item?.positive : delta > 0 : item?.positive) ?? undefined} />;
 }
 
@@ -70,14 +70,13 @@ async function BriefTeaser() {
   return (
     <Link href="/insights" aria-label="Market Brief — read the full analysis" className="block rounded-xl border border-border bg-bg-elevated/40 p-4 hover:border-accent/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent transition-colors">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[10px] uppercase tracking-wide text-text-dim">Market Brief · Read</p>
-        <div className="flex flex-wrap items-center gap-2">
-          {brief?.stale ? <Badge variant="exit">STALE</Badge> : null}
-          {brief ? <Badge variant={brief.stance === "prefer_long" ? "buy" : brief.stance === "prefer_short" ? "sell" : "hold"}>
-            {brief.stance === "prefer_long" ? "Prefer longs" : brief.stance === "prefer_short" ? "Prefer shorts" : "Wait"}
-          </Badge> : null}
-        </div>
+        <h2 className="text-sm font-semibold text-text-muted">Market Brief</h2>
+        {brief?.stale ? <Badge variant="exit">STALE</Badge> : null}
       </div>
+      {brief ? <p className={`mb-2 text-xl font-semibold sm:text-2xl ${brief.stance === "prefer_long"
+        ? "text-positive" : brief.stance === "prefer_short" ? "text-negative" : "text-text-primary"}`}>
+        {brief.stance === "prefer_long" ? "Prefer longs" : brief.stance === "prefer_short" ? "Prefer shorts" : "Wait"}
+      </p> : null}
       <p className="max-w-[80ch] text-sm font-medium text-text-primary leading-relaxed">{preview.read}</p>
       {preview.caution ? <p className="mt-2 max-w-[80ch] text-xs text-text-muted leading-relaxed"><span className="text-text-dim">Watch out · </span>{preview.caution}</p> : null}
       {preview.context ? <p className="mt-3 border-t border-border pt-3 text-xs text-text-dim leading-relaxed">{preview.context}</p> : null}
