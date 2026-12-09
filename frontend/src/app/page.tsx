@@ -219,20 +219,24 @@ export default async function HomePage() {
       />
 
       <div className="mb-8">
-        <div className="home-split-grid grid items-start gap-4">
+        <div className="home-split-grid grid gap-4">
           <div className="home-overview-primary flex min-w-0 flex-col gap-4">
             <HomeMarketWatch markets={watchedMarkets} alerts={alerts} zones={zones} sample={liquidationSample}
               market={market} pulse={marketPulse} asOf={asOf}
               whalesCurrent={whaleCollection?.status === "ok" && whaleAge >= 0 && whaleAge <= 3 * 60 * 1000} />
-            <Suspense fallback={<p role="status" className="text-sm text-text-muted">Loading Market Brief…</p>}>
-              <BriefTeaser />
-            </Suspense>
+            <div className="home-overview-fill">
+              <Suspense fallback={<p role="status" className="text-sm text-text-muted">Loading Market Brief…</p>}>
+                <BriefTeaser />
+              </Suspense>
+            </div>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <Suspense fallback={<PaperPortfolioPreview loading summary={null} />}>
               <HomePaperPortfolio summary={paperSummary} />
             </Suspense>
-            <CohortBiasPanel data={cohortBias} />
+            <div className="home-overview-fill">
+              <CohortBiasPanel data={cohortBias} />
+            </div>
           </div>
         </div>
       </div>
@@ -257,7 +261,9 @@ export default async function HomePage() {
           </dl>
           <p className="mt-3 text-xs text-text-muted">Shares use USD position value.</p>
         </section>
-        <LargeLiquidationCard sample={liquidationSample} />
+        <div className="grid [&>a]:grid">
+          <LargeLiquidationCard sample={liquidationSample} />
+        </div>
       </div>
 
       <div className="mb-8">

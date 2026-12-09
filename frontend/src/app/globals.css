@@ -72,6 +72,11 @@ body {
   .home-overview-primary {
     grid-column: span 2;
   }
+
+  .home-overview-fill {
+    display: grid;
+    flex: 1 0 auto;
+  }
 }
 
 @container market-watch (min-width: 34rem) {
