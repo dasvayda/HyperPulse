@@ -455,3 +455,21 @@ subscription starts. An alert can link a related warning with continuity
 unconfirmed. BTC, ETH and HYPE fills of the same asset and side in one
 transaction are aggregated across observed wallets before the $1M threshold.
 The Telegram dedupe key is tied to that transaction and side.
+
+### PostgreSQL restore parity and size checks
+
+Restore the dump into an isolated PostgreSQL database. Run
+`python -m scripts.verify_postgres_restore` from `backend/` with
+`BACKUP_SOURCE_DATABASE_URL` pointing to the frozen source corresponding
+to the dump and `RESTORED_DATABASE_URL` to the separate restore. Exit 0 means
+public-table columns, primary keys, row counts and row hashes match. Exit 1
+lists mismatched tables. Exit 2 means comparison could not be completed.
+A live source can change after a dump, so use the corresponding snapshot
+or stop source writes during a planned rehearsal. Keep the restored service
+isolated from collectors and Telegram.
+
+Run `python -m scripts.maintain_storage --warn-database-mib 3500` to check
+the database size against an example threshold for a 5 GB volume. Exit 1
+means the threshold was reached. Pair this with Railway volume utilization
+and trend monitoring because PostgreSQL's database size excludes WAL and
+other files on the volume. The command only reads size and prints a status.

@@ -80,7 +80,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--reset-transient", action="store_true")
+    parser.add_argument("--warn-database-mib", type=int, metavar="MIB",
+                        help="Read-only PostgreSQL size check. Exit 1 at or above the threshold.")
     args = parser.parse_args()
+    if args.warn_database_mib is not None:
+        if args.warn_database_mib <= 0 or args.apply or args.reset_transient:
+            parser.error("--warn-database-mib requires a positive threshold and runs by itself")
+        report = storage_report()
+        size = report.get("database_bytes")
+        if size is None:
+            print(json.dumps({"status": "postgresql_required"}))
+            return 2
+        exceeded = size >= args.warn_database_mib * 1024 * 1024
+        print(json.dumps({"status": "warning" if exceeded else "ok", "database_bytes": size,
+                          "threshold_mib": args.warn_database_mib}))
+        return int(exceeded)
     print(json.dumps(storage_report(), indent=2))
     if args.reset_transient:
         print(json.dumps(reset_transient() if args.apply else {
@@ -91,4 +105,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

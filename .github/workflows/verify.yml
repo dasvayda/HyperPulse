@@ -68,6 +68,21 @@ jobs:
           docker exec "$PG_CONTAINER" createdb -U rehearsal hyperpulse_restored
           docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error --single-transaction -U rehearsal -d hyperpulse_restored < "$RUNNER_TEMP/hyperpulse-rehearsal.dump"
           DATABASE_URL="${DATABASE_URL%/*}/hyperpulse_restored" python -c 'from sqlalchemy import inspect, text; from app.db import engine, init_db; init_db(); assert "evidence_id" in {c["name"] for c in inspect(engine).get_columns("alerts")}; assert "evidence_id" in {c["name"] for c in inspect(engine).get_columns("market_briefs")}; assert "previous_at" in {c["name"] for c in inspect(engine).get_columns("whale_flows")}; conn = engine.connect(); assert conn.execute(text("SELECT body FROM signal_evidence WHERE id = :id"), {"id": "ci-evidence"}).scalar_one() == "{}"; conn.close()'
+      - name: Compare restored PostgreSQL tables and verify mismatch detection
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          export BACKUP_SOURCE_DATABASE_URL="$DATABASE_URL"
+          export RESTORED_DATABASE_URL="${DATABASE_URL%/*}/hyperpulse_restored"
+          python -m scripts.verify_postgres_restore
+          docker exec "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal -d hyperpulse_restored -c "UPDATE signal_evidence SET body = '{\"changed\":true}' WHERE id = 'ci-evidence';"
+          result=0
+          python -m scripts.verify_postgres_restore || result=$?
+          test "$result" -eq 1
+          python -m scripts.maintain_storage --warn-database-mib 1024
+          result=0
+          python -m scripts.maintain_storage --warn-database-mib 1 || result=$?
+          test "$result" -eq 1
       - name: Verify retention and transient reset on isolated PostgreSQL schemas
         env:
           RETENTION_TEST_POSTGRES_URL: postgresql://rehearsal:ci-fixture-only@127.0.0.1:5432/hyperpulse_rehearsal
