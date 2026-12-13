@@ -29,14 +29,14 @@ export default async function ScorecardPage({ searchParams }: {
   return <DashboardLayout>
     <ScorecardTimeProvider timeZone={timeZone}>
     <PageHeader title="15m Signal Scorecard" description="What the signal said, and what the mark price did next. Not a trade or a return." />
-    <form action="/scorecard" className="mb-4 flex flex-wrap items-end gap-3 text-sm">
-      <div className="w-full"><ScorecardTimeZone timeZone={timeZone} /></div>
-      <label>Asset <input name="asset" maxLength={32} defaultValue={asset} placeholder="All assets" className="block w-32 rounded border border-border bg-bg-surface p-2" /></label>
-      <label>Date (local) <input type="date" name="day" defaultValue={day} className="block rounded border border-border bg-bg-surface p-2" /></label>
-      <label>Window <select name="days" defaultValue={days} className="block rounded border border-border bg-bg-surface p-2">
+    <form action="/scorecard" className="dashboard-filters mb-4 grid grid-cols-2 items-end gap-3 text-sm sm:flex sm:flex-wrap">
+      <div className="col-span-2 w-full"><ScorecardTimeZone timeZone={timeZone} /></div>
+      <label className="min-w-0">Asset <input name="asset" maxLength={32} defaultValue={asset} placeholder="All assets" className="block w-32 rounded border border-border bg-bg-surface p-2" /></label>
+      <label className="min-w-0">Date (local) <input type="date" name="day" defaultValue={day} className="block rounded border border-border bg-bg-surface p-2" /></label>
+      <label className="min-w-0">Window <select name="days" defaultValue={days} className="block rounded border border-border bg-bg-surface p-2">
         <option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option>
       </select></label>
-      <button className="rounded border border-border px-3 py-2 text-accent">Apply</button>
+      <button className="min-h-11 rounded border border-border px-3 py-2 text-accent sm:min-h-0">Apply</button>
     </form>
     {!data ? <p>Scorecard unavailable. Try again later.</p> : <>
       <p className="mb-2 text-sm text-text-muted">{day ? `${day} · ${timeZone}` : `Last ${days}d`} · {data.total} signals · {data.directional_evaluated} evaluated directional calls · {data.engine}</p>

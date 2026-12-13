@@ -79,7 +79,7 @@ export function HomeMarketWatch({ markets, alerts, zones, sample, market, pulse,
       <h2 id="home-market-watch" className="text-base font-semibold text-text-primary">Market watch</h2>
       <div role="group" aria-label="Market view" className="flex gap-1">
         {choices.map(item => <button key={item} type="button" aria-pressed={choice === item}
-          className="rounded-lg border border-border px-2.5 py-1.5 text-xs text-text-muted hover:text-text-primary aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-accent"
+          className="min-h-11 rounded-lg border border-border px-2.5 py-1.5 text-xs text-text-muted hover:text-text-primary aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-accent sm:min-h-0"
           onClick={() => {
             setChoice(item);
             try { localStorage.setItem(preferenceKey, item); } catch { /* Page state still works. */ }

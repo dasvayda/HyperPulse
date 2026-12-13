@@ -155,29 +155,29 @@ export default async function AlertsPage({ searchParams }: {
       <section aria-labelledby="history-heading" className="space-y-3">
         <h2 id="history-heading" className="text-lg font-semibold text-text-primary">Recent alerts</h2>
         <p className="text-sm text-text-muted">Filter this web history. The Telegram channel sends the same posts to all subscribers.</p>
-        <form method="get" action="/alerts" className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-sm text-text-muted">
+        <form method="get" action="/alerts" className="dashboard-filters grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+          <label className="flex min-w-0 flex-col gap-1 text-sm text-text-muted">
             Asset
             <select name="asset" defaultValue={asset} className="rounded-lg border border-border bg-bg-surface px-3 py-2 text-text-primary">
               <option value="">All assets</option>
               {assets.map(value => <option key={value}>{value}</option>)}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-sm text-text-muted">
+          <label className="flex min-w-0 flex-col gap-1 text-sm text-text-muted">
             Alert type
             <select name="type" defaultValue={type} className="rounded-lg border border-border bg-bg-surface px-3 py-2 text-text-primary">
               <option value="">All types</option>
               {Object.entries(alertTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-sm text-text-muted">
+          <label className="flex min-w-0 flex-col gap-1 text-sm text-text-muted">
             Minimum size
             <select name="min" defaultValue={min} className="rounded-lg border border-border bg-bg-surface px-3 py-2 text-text-primary">
               <option value="">Any size</option>
               {Object.entries(minimums).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <button type="submit" className="rounded-lg border border-border px-4 py-2 text-sm text-text-primary hover:border-accent">Apply filters</button>
+          <button type="submit" className="min-h-11 rounded-lg border border-border px-4 py-2 text-sm text-text-primary hover:border-accent sm:min-h-0">Apply filters</button>
           {filtered ? <a href="/alerts" className="px-2 py-2 text-sm text-accent hover:underline">Clear</a> : null}
         </form>
         {min ? <p className="text-xs text-text-muted">Uses the amount moved for whale alerts and position size for liquidation risk. Rows without a recorded size are excluded.</p> : null}

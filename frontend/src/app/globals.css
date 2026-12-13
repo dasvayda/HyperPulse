@@ -28,6 +28,36 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+@media (width < 64rem) {
+  html {
+    scroll-padding-top: 3rem;
+  }
+}
+
+@media (width < 40rem) {
+  .dashboard-filters :is(input:not([type="hidden"]), select) {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+
+  .leaderboard-table :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--color-bg-surface);
+  }
+
+  .leaderboard-table :is(th, td):nth-child(2) {
+    position: sticky;
+    left: 2.25rem;
+    z-index: 1;
+    border-inline-end: 1px solid var(--color-border);
+    background-color: var(--color-bg-surface);
+  }
+}
+
 /* Home only: readable descriptions without scaling headings, prices or navigation. */
 .home-readable [class~="text-[10px]"],
 .home-readable [class~="text-[11px]"] {

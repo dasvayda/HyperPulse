@@ -5,14 +5,15 @@ import { DataFreshnessIndicator } from "@/components/ui/DataFreshnessIndicator";
 
 export function Header() {
   return (
-    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-primary/80 px-4 py-3 backdrop-blur-md sm:px-6">
-      <div className="flex w-full min-w-0 items-center gap-3 sm:w-auto sm:max-w-md sm:flex-1">
+    <header className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border bg-bg-primary px-4 py-2 sm:gap-2 sm:px-6 sm:py-3 lg:sticky lg:top-0 lg:z-30 lg:bg-bg-primary/80 lg:backdrop-blur-md">
+      <div className="flex min-w-0 flex-1 items-center gap-3 sm:max-w-md">
         <div className="relative min-w-0 flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-dim" />
           <input
             type="text"
-            placeholder="Search traders, assets..."
-            className="w-full bg-bg-surface border border-border rounded-lg pl-9 pr-16 py-2 text-sm text-text-primary placeholder:text-text-dim focus:outline-none focus:border-accent/50 transition-colors"
+            aria-label="Search traders and assets"
+            placeholder="Search…"
+            className="min-h-11 w-full rounded-lg border border-border bg-bg-surface py-2 pl-9 pr-2 text-base text-text-primary placeholder:text-text-muted focus:border-accent/50 focus:outline-none sm:min-h-0 sm:text-sm xl:pr-16"
           />
           <kbd className="absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-bg-elevated px-1.5 py-0.5 text-xs text-text-dim xl:block">
             Ctrl K
@@ -20,15 +21,17 @@ export function Header() {
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+      <div className="order-last w-full min-w-0 pt-1.5 empty:hidden sm:order-none sm:ml-auto sm:w-auto sm:pt-0">
         <DataFreshnessIndicator />
+      </div>
+      <div className="flex shrink-0 items-center gap-1 sm:gap-3">
         <span className="hidden xl:inline text-xs text-text-muted bg-bg-surface border border-border rounded-lg px-3 py-1.5">
           Hyperliquid Intelligence Platform
         </span>
-        <button className="text-sm text-text-muted hover:text-text-primary transition-colors px-3 py-1.5">
+        <button className="min-h-11 whitespace-nowrap px-2 text-sm text-text-muted transition-colors hover:text-text-primary sm:min-h-0 sm:px-3 sm:py-1.5">
           Sign In
         </button>
-        <button className="text-sm font-medium bg-accent text-bg-primary rounded-full px-4 py-1.5 hover:bg-accent/90 transition-colors">
+        <button className="min-h-11 whitespace-nowrap rounded-full bg-accent px-3 text-sm font-medium text-bg-primary transition-colors hover:bg-accent/90 sm:min-h-0 sm:px-4 sm:py-1.5">
           Sign Up
         </button>
       </div>

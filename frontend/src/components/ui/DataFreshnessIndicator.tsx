@@ -59,7 +59,7 @@ export function DataFreshnessIndicator() {
   const degraded = failed.length > 0;
   return (
     <span
-      className={`inline text-xs rounded-lg border px-3 py-1.5 ${
+      className={`inline-block max-w-full break-words rounded-lg border px-2 py-1 text-xs sm:px-3 sm:py-1.5 ${
         stale || degraded || !freshness.collector_enabled
           ? "border-negative/40 bg-negative/5 text-negative"
           : "border-border bg-bg-surface text-text-muted"

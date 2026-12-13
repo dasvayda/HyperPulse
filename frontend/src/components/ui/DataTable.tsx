@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import type React from "react";
+import { ScrollableTable } from "./ScrollableTable";
 
 interface DataTableProps {
   children: React.ReactNode;
@@ -7,16 +8,7 @@ interface DataTableProps {
 }
 
 export function DataTable({ children, className }: DataTableProps) {
-  return (
-    <div
-      className={clsx(
-        "overflow-x-auto rounded-xl border border-border bg-bg-surface",
-        className,
-      )}
-    >
-      <table className="w-full text-sm [&_:is(th,td)]:px-2">{children}</table>
-    </div>
-  );
+  return <ScrollableTable className={className}>{children}</ScrollableTable>;
 }
 
 export function DataTableHead({ children }: { children: React.ReactNode }) {
@@ -137,17 +129,16 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
-    <div className="flex items-start justify-between mb-6">
-      <div>
-        <h1 className="text-xl font-semibold text-text-primary flex items-center gap-2">
-          {title}
-          <span className="text-text-dim cursor-help text-base">ⓘ</span>
+    <div className="mb-6 flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4">
+      <div className="min-w-0">
+        <h1 className="text-xl font-semibold text-text-primary">
+          {title} <span aria-hidden="true" className="text-base text-text-muted">ⓘ</span>
         </h1>
         {description && (
           <p className="text-sm text-text-muted mt-1">{description}</p>
         )}
       </div>
-      {actions && <div className="flex items-center gap-3">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2 sm:justify-end">{actions}</div>}
     </div>
   );
 }
