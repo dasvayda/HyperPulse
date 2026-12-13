@@ -134,6 +134,7 @@ critical을 반환했다(서버 재기동·실제 배포는 이번 범위 제외
 - [ ] **L0** 데이터 신뢰 — 전 화면 freshness/degraded, tracked-sample coverage, provenance (Smart Money score/rank 한계 공개 완료; provenance·degraded 잔여)
 - [ ] **L0** Telegram Beta 동선 — 가입 링크, 화면 deep link, 발송 성공·실패 기록
 - [ ] **L1** 사용자 관련성 — 관심 코인 watchlist와 알림 종류 on/off
+- [ ] **L1** Telegram 무료 가입·유료 전환 기반 — X와 웹의 무료 가입 동선, 웹 계정과 Telegram 사용자 연결, Free/Pro 권한과 별도 비공개 채널. 결제 전에도 가입·만료·권한 회수를 검증한다. [상세 기준](./LAUNCH_PLAN.md#telegram-가입과-유료-전환)
 - [ ] **L1** 공개 정책 — 약관, 개인정보, 투자 비조언, 데이터·가상 체결 한계 고지
 - [ ] **L1** BL-18 공개 게이트 — 최소 30일·100개 완료 거래, audit, 컴플라이언스
 
