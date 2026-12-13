@@ -153,7 +153,7 @@ def _items(now: datetime) -> list[DigestItem]:
         DigestItem(
             kind="verified_liquidation", asset=fill["asset"],
             headline=f"{fill['asset']} {fill['side']} liquidation · {_money(fill['size_usd'])}",
-            detail=f"Verified event at average ${fill['price']:,.2f} from the watched wallet sample.",
+            detail=f"Verified event at average ${fill['price']:,.2f} from monitored wallets.",
             link="/liquidations#large-liquidations", observed_at=fill["event_at"],
             references=[DigestReference(label=label, href=url)
                         for label, url in _alert_explorer_links("verified_liquidation", fill)][:3],

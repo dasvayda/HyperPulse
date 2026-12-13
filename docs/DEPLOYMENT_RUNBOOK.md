@@ -440,3 +440,18 @@ stream coverage from the warning to the liquidation. A saved exit boundary
 makes the new position explicit. The stream retains only position exit
 boundaries for BTC, ETH and HYPE for seven days. There is no new wallet
 subscription or periodic REST scan.
+
+### Temporary liquidation follow-up watch
+
+Set `LIQUIDATION_FOLLOWUP_SLOTS=3` to reserve three of the existing ten
+per-IP wallet slots for the most at-risk wallets in warnings sent in the
+last hour. The ordered fixed roster supplies the remaining slots. Default
+`0` preserves the current fixed roster. The public sample remains the fixed
+roster and temporary observations feed verified notifications separately.
+
+Reconnecting re-ingests verified snapshot fills with stable fill IDs.
+Coverage remains partial across an unproven disconnect or before a temporary
+subscription starts. An alert can link a related warning with continuity
+unconfirmed. BTC, ETH and HYPE fills of the same asset and side in one
+transaction are aggregated across observed wallets before the $1M threshold.
+The Telegram dedupe key is tied to that transaction and side.

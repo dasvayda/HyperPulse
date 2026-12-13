@@ -80,7 +80,7 @@ def test_automatic_warning_link_requires_stream_continuity_and_detects_reentry(m
                         title="Test warning", message="Warning", evidence_id=warning,
                         payload=json.dumps({"positions": [WARNING]}), created_at=issued))
         db.commit()
-        assert liquidation_outcomes.match_prior_warning(event) is None
+        assert liquidation_outcomes.match_prior_warning(event) == (warning, "unconfirmed")
         db.add(LiquidationCoverageRow(id="coverage-test", roster_json=json.dumps([WALLET]),
                                       started_at=START - timedelta(seconds=1), last_seen_at=at))
         db.commit()
@@ -93,3 +93,20 @@ def test_automatic_warning_link_requires_stream_continuity_and_detects_reentry(m
         db.delete(db.get(LiquidationCoverageRow, "coverage-test"))
         db.delete(db.get(LiquidationPositionExitRow, "exit-test"))
         db.commit()
+
+
+def test_verified_same_transaction_aggregates_distinct_wallets(monkeypatch):
+    now = datetime.now(timezone.utc)
+    other = "0x" + "d" * 40
+    monkeypatch.setattr(settings, "verified_liquidations_enabled", True)
+    monkeypatch.setattr(settings, "liquidation_watch_addresses", f"{WALLET},{other}")
+    for index, wallet in enumerate((WALLET, other)):
+        row = fill(100 + index, 1, -35, 18, liquidation=True)
+        row["hash"] = "0x" + "e" * 64
+        row["time"] = int((now - timedelta(seconds=25)).timestamp() * 1000)
+        row["liquidation"]["liquidatedUser"] = wallet
+        assert verified_liquidations.ingest(wallet, [row]) == (1, 0)
+    events = verified_liquidations.recent_large_fills(now - timedelta(seconds=30), now, assets=("BTC",))
+    assert len(events) == 1
+    assert events[0]["size_usd"] == 1_800_000
+    assert len(events[0]["wallet_events"]) == 2

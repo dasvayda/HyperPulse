@@ -1234,8 +1234,17 @@ async def _quiet_channel_triggers(source: list[WhaleAlert], now: datetime) -> li
             at = datetime.fromisoformat(fill["event_at"])
             if now - at < timedelta(seconds=15):
                 continue
-            linked = await asyncio.to_thread(match_prior_warning, fill)
-            prior_evidence, relation = linked or (None, None)
+            members = fill.get("wallet_events") or [fill]
+            if any(store.sent_alert_exists(f"verified_liquidation:{member['id']}") for member in members
+                   if member.get("id") != fill["id"]):
+                continue
+            related = []
+            for member in members:
+                if linked := await asyncio.to_thread(match_prior_warning, member):
+                    related.append(linked)
+            distinct_warnings = {key for key, _ in related}
+            prior_evidence = next(iter(distinct_warnings)) if len(distinct_warnings) == 1 else None
+            relation = related[0][1] if len(members) == 1 and related else None
             asset, side = fill["asset"], fill["side"].upper()
             title = f"VERIFIED LIQUIDATION · {asset} {side}"
             if _has_recent_event_title("verified_liquidation", title, window=timedelta(minutes=10)):
@@ -1246,11 +1255,16 @@ async def _quiet_channel_triggers(source: list[WhaleAlert], now: datetime) -> li
                 f"{label} · {_format_usd_short(fill['size_usd'])} filled at {_format_price(fill['price'])}",
                 f"Observed {_observation_label(at)}",
             ]
+            wallets = {member.get("wallet") for member in members}
+            if len(wallets) > 1:
+                lines.append(f"{len(wallets)} wallets in the same transaction")
             if fill.get("remaining_quantity") is not None:
                 lines.append(f"Remaining at this event: {fill['remaining_quantity']:,.5g} {asset}")
             if prior_evidence:
-                lines.append("Follow-up to the earlier risk warning." if relation == "original"
-                             else "Earlier position closed. A reopened position was liquidated.")
+                lines.append({
+                    "original": "Follow-up to the earlier risk warning.",
+                    "reentered": "Earlier position closed. A reopened position was liquidated.",
+                }.get(relation, "A wallet appeared in the earlier warning. Position continuity is unconfirmed."))
                 origin = _explorer_base(settings.public_app_url)
                 if origin:
                     prior = f"{origin}/evidence/{prior_evidence}?from=telegram"

@@ -30,7 +30,11 @@ def watch_addresses() -> list[str]:
         raise ValueError("Configure valid liquidation watch addresses")
     if settings.liquidation_other_ws_users < 0 or len(addresses) + settings.liquidation_other_ws_users > 10:
         raise ValueError("User-specific WebSocket budget exceeds 10 addresses")
-    return addresses
+    available = 10 - settings.liquidation_other_ws_users
+    slots = settings.liquidation_followup_slots
+    if slots < 0 or slots >= available:
+        raise ValueError("Reserve follow-up slots within the WebSocket budget")
+    return addresses[:available - slots]
 
 
 def normalize_fill(wallet: str, fill: dict, *, received_at: datetime | None = None) -> dict | None:
@@ -135,16 +139,19 @@ def ingest(wallet: str, fills: list[dict]) -> tuple[int, int]:
     return accepted, rejected
 
 
-def coverage_start(roster: list[str]) -> str:
+def coverage_start(roster: list[str], *, temporary: bool = False) -> str:
     from uuid import uuid4
     now = utcnow()
     with SessionLocal() as db:
         # Crash/restart intervals are never silently joined to a new stream.
-        for old in db.query(LiquidationCoverageRow).filter(LiquidationCoverageRow.ended_at.is_(None)):
+        scope = "connected_followup" if temporary else "connected"
+        for old in db.query(LiquidationCoverageRow).filter(
+            LiquidationCoverageRow.ended_at.is_(None), LiquidationCoverageRow.reason == scope,
+        ):
             old.ended_at = old.last_seen_at
-            old.reason = "restart_gap"
+            old.reason = "followup_stream_gap" if temporary else "restart_gap"
         key = uuid4().hex
-        db.add(LiquidationCoverageRow(id=key, roster_json=json.dumps(roster), started_at=now, last_seen_at=now))
+        db.add(LiquidationCoverageRow(id=key, roster_json=json.dumps(roster), started_at=now, last_seen_at=now, reason=scope))
         db.commit()
     return key
 
@@ -156,7 +163,7 @@ def coverage_touch(key: str, *, end: str | None = None):
             # On disconnect, completeness stops at the last confirmed heartbeat.
             if end:
                 row.ended_at = row.last_seen_at
-                row.reason = end
+                row.reason = f"followup_{end}" if row.reason == "connected_followup" else end
             else:
                 row.last_seen_at = utcnow()
             db.commit()
@@ -210,13 +217,49 @@ def recent_large_fills(
     except ValueError:
         return []
     with SessionLocal() as db:
+        intervals = []
+        if settings.liquidation_followup_slots:
+            intervals = db.query(LiquidationCoverageRow).filter(
+                LiquidationCoverageRow.reason.in_(("connected_followup", "followup_stream_gap", "followup_roster_changed")),
+                LiquidationCoverageRow.last_seen_at >= start,
+            ).all()
+        temporary = [(set(json.loads(row.roster_json)), aware(row.started_at), aware(row.last_seen_at))
+                     for row in intervals]
+        addresses = set(roster).union(*(wallets for wallets, _, _ in temporary))
         rows = db.query(VerifiedLiquidationRow).filter(
-            VerifiedLiquidationRow.wallet.in_(roster),
+            VerifiedLiquidationRow.wallet.in_(addresses),
             VerifiedLiquidationRow.asset.in_(assets),
             VerifiedLiquidationRow.event_at.between(start, end),
         ).all()
-        events = group_liquidation_fills([as_event_fill(row) for row in rows])
-        return [event for event in events if event["size_usd"] >= LARGE_FILL_MIN_USD][:5]
+        trades = group_liquidation_fills([
+            as_event_fill(row) for row in rows
+            if row.wallet in roster or any(
+                row.wallet in wallets and began <= aware(row.event_at) <= through
+                for wallets, began, through in temporary
+            )
+        ])
+        buckets = {}
+        for event in trades:
+            key = (event["asset"], event["side"], event["tx_hash"])
+            buckets.setdefault(key, []).append(event)
+        grouped = []
+        for (asset, side, tx), members in buckets.items():
+            size = sum(row["size_usd"] for row in members)
+            if size < LARGE_FILL_MIN_USD:
+                continue
+            group_id = hashlib.sha256(f"{asset}:{side}:{tx}".encode()).hexdigest()
+            if len(members) == 1:
+                grouped.append({**members[0], "id": group_id, "wallet_events": members})
+                continue
+            quantity = sum(row["quantity"] for row in members)
+            grouped.append({
+                "id": group_id,
+                "asset": asset, "side": side, "tx_hash": tx, "size_usd": round(size, 2),
+                "quantity": quantity, "price": size / quantity,
+                "event_at": max(row["event_at"] for row in members),
+                "fill_count": sum(row["fill_count"] for row in members), "wallet_events": members,
+            })
+        return sorted(grouped, key=lambda row: (-row["size_usd"], row["id"]))[:5]
 
 
 def summary(hours: int = 1, *, include_large: bool = False) -> dict:

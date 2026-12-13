@@ -173,6 +173,25 @@ async def resolve_warning(evidence: dict) -> dict | None:
     return {"from": min(begins.values()), "until": end, "positions": results}
 
 
+def followup_wallets(fixed: list[str], slots: int, *, now: datetime) -> list[str]:
+    candidates = {}
+    with SessionLocal() as db:
+        warnings = db.query(AlertRow).filter(
+            AlertRow.event_type.in_(WARNING_TYPES), AlertRow.status == "sent",
+            AlertRow.created_at.between(now - WINDOW, now),
+        ).order_by(AlertRow.created_at.desc()).limit(40).all()
+        for warning in warnings:
+            trigger = json.loads(warning.payload or "{}")
+            for row in warning_positions({"outputs": {"event_type": warning.event_type},
+                                          "inputs": {"trigger": trigger}}):
+                wallet = row["trader_address"].lower()
+                if wallet in fixed:
+                    continue
+                rank = (float(row.get("distance_pct", 100)), -float(row.get("size_usd", 0)), wallet)
+                candidates[wallet] = min(candidates.get(wallet, rank), rank)
+    return sorted(sorted(candidates, key=candidates.__getitem__)[:slots])
+
+
 def match_prior_warning(event: dict) -> tuple[str, str] | None:
     """Link a stream-confirmed liquidation only with continuous wallet coverage."""
     if not event.get("wallet"):
@@ -205,7 +224,7 @@ def match_prior_warning(event: dict) -> tuple[str, str] | None:
                 or_(LiquidationCoverageRow.ended_at.is_(None), LiquidationCoverageRow.ended_at >= at),
             ).all()
             if not any(wallet in json.loads(row.roster_json) for row in coverage):
-                return None
+                return warning.evidence_id, "unconfirmed"
             prior_exit = db.query(LiquidationPositionExitRow.id).filter_by(wallet=wallet, asset=asset, side=side).filter(
                 LiquidationPositionExitRow.event_at > start,
                 LiquidationPositionExitRow.event_at < at,

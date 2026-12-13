@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime, timezone
 
 from app.config import settings
 from app.services.verified_liquidations import coverage_start, coverage_touch, ingest, watch_addresses
@@ -17,21 +18,59 @@ class LiquidationStreamError(ValueError):
 
 
 async def run_liquidation_stream():
-    from websockets.asyncio.client import connect
+    fixed = watch_addresses()
+    if not settings.liquidation_followup_slots:
+        await _run_stream(fixed)
+        return
+    workers = [asyncio.create_task(_run_stream(fixed)),
+               asyncio.create_task(_run_stream(fixed, temporary=True))]
+    try:
+        await asyncio.gather(*workers)
+    finally:
+        for worker in workers:
+            worker.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
 
-    roster = watch_addresses()  # Invalid budgets fail before opening a connection.
-    store.record_collection("watched_liquidations", 0, len(roster))
+
+async def _run_stream(fixed: list[str], *, temporary: bool = False):
+    from websockets.asyncio.client import connect
+    from app.services.liquidation_outcomes import followup_wallets
+
+    async def roster_now():
+        return await asyncio.to_thread(
+            followup_wallets, fixed, settings.liquidation_followup_slots, now=datetime.now(timezone.utc),
+        ) if temporary else fixed
+
+    def record(received: int, expected: int) -> None:
+        if not temporary:
+            store.record_collection("watched_liquidations", received, expected)
+
+    record(0, len(fixed))
     delay = 1
     while True:
         key = None
+        roster = fixed
+        reason = "stream_gap"
         try:
+            roster = await roster_now()
+            if not roster:
+                await asyncio.sleep(10)
+                continue
             async with connect(settings.hyperliquid_ws_url, open_timeout=10, close_timeout=5,
                                ping_interval=20, ping_timeout=10, max_size=4 * 1024 * 1024) as ws:
                 for wallet in roster:
                     await ws.send(json.dumps({"method": "subscribe", "subscription": {
                         "type": "userFills", "user": wallet, "aggregateByTime": False}}))
                 initialized = set()
+                check_after = asyncio.get_running_loop().time() + 10
                 while True:
+                    clock = asyncio.get_running_loop().time()
+                    if temporary and clock >= check_after:
+                        if await roster_now() != roster:
+                            reason = "roster_changed"
+                            delay = 1
+                            break
+                        check_after = clock + 10
                     try:
                         raw = await asyncio.wait_for(ws.recv(), timeout=15)
                     except asyncio.TimeoutError:
@@ -39,7 +78,7 @@ async def run_liquidation_stream():
                         await asyncio.wait_for(pong, timeout=10)
                         if key:
                             await asyncio.to_thread(coverage_touch, key)
-                            store.record_collection("watched_liquidations", len(roster), len(roster))
+                            record(len(roster), len(roster))
                         else:
                             raise TimeoutError("Subscription initialization incomplete")
                         continue
@@ -59,23 +98,24 @@ async def run_liquidation_stream():
                         initialized.add(wallet)
                     if key:
                         await asyncio.to_thread(coverage_touch, key)
-                        store.record_collection("watched_liquidations", len(roster), len(roster))
+                        record(len(roster), len(roster))
                     elif initialized == set(roster):
-                        key = await asyncio.to_thread(coverage_start, roster)
-                        store.record_collection("watched_liquidations", len(roster), len(roster))
-                        logger.info("Liquidation watch initialized: %d fixed wallets", len(roster))
+                        key = await asyncio.to_thread(coverage_start, roster, temporary=temporary)
+                        record(len(roster), len(roster))
+                        logger.info("Liquidation watch initialized: %d wallets (%s)", len(roster),
+                                    "warning follow-up" if temporary else "fixed sample")
                         delay = 1
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             # No raw messages or URLs in the log.
-            reason = str(exc) if isinstance(exc, LiquidationStreamError) else type(exc).__name__
-            logger.warning("Liquidation stream interrupted: %s", reason)
+            logger.warning("Liquidation stream interrupted: %s",
+                           str(exc) if isinstance(exc, LiquidationStreamError) else type(exc).__name__)
         finally:
-            store.record_collection("watched_liquidations", 0, len(roster))
+            record(0, len(roster))
             if key:
                 try:
-                    await asyncio.to_thread(coverage_touch, key, end="stream_gap")
+                    await asyncio.to_thread(coverage_touch, key, end=reason)
                 except Exception as exc:
                     # DB outage must not kill the reconnect loop. A stale
                     # heartbeat already makes coverage unavailable to readers.
