@@ -8,7 +8,7 @@
 | | |
 |--|--|
 | 작성 | 2026-07-22 ~ 07-23 |
-| 갱신 | 2026-11-22 (공개 콘텐츠 발행·검색·SNS 배포 기반) |
+| 갱신 | 2026-12-13 (청산 후속 감시·DB 복구·Closed Beta 검증) |
 | 제품 목표 | [README Product Goals](../README.md#product-goals) |
 | 설계 제약 | [ARCHITECTURE](./ARCHITECTURE.md#product-goals--design-constraints) |
 | 벤치마크 참고 | [HyperTracker Perps](https://app.coinmarketman.com/hypertracker/perps) (시그널·UX만). [Binance AI Brief](./BINANCE_AI_BRIEF_REF.md) (답변 패턴만, 챗/TA 복제 아님) |
@@ -22,6 +22,13 @@
 ---
 
 ## 0. 진행 현황 (한눈에)
+
+### 2026-12-13 출시 준비 우선순위 1~3
+
+- [x] 청산 후속 감시용 WebSocket 슬롯을 별도로 예약할 수 있게 하고, 같은 거래의 검증 체결은 합산·중복 제거. 연결 연속성이 확인되지 않으면 기존 경고와의 관계를 미확정으로 기록.
+- [x] PostgreSQL 복원본의 테이블별 행 수·내용 검증을 CI 리허설에 추가하고, 운영 DB의 읽기 전용 용량 임계값 점검 명령을 추가.
+- [x] Railway Closed Beta의 비공개 화면 5개, 공개 Market Briefs, 프런트와 백엔드 API 연결을 읽기 전용으로 점검. 재실행 방법과 남은 검증은 [런칭 플랜](./LAUNCH_PLAN.md#2026-12-13-우선순위-13-진행-결과)에 기록.
+- [ ] 청산 후속 슬롯 운영 활성화·실체결 수집 관찰, PostgreSQL 리허설 CI 결과·운영 백업 복원·롤백 검증, 실제 사용자 모바일·Telegram 여정 검증.
 
 ### 2026-12-02 Signal Scorecard 현지 시간
 

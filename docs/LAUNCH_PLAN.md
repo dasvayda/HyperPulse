@@ -2,7 +2,7 @@
 
 | | |
 |--|--|
-| 갱신 | 2026-11-24 (Railway 통합 Beta 배포 및 검증) |
+| 갱신 | 2026-12-13 (청산 후속 감시·DB 복구·Closed Beta 검증) |
 | 현재 판단 | 핵심 제품 MVP 완료 · Closed Beta 조건부 가능 · 공개 런칭 준비 미완료 |
 | 기능 백로그 | [PRODUCT_BACKLOG.md](./PRODUCT_BACKLOG.md) |
 
@@ -158,6 +158,14 @@ HyperPulse API(`/backend`), Postgres 세 서비스를 배포한다. API와 수�
 ---
 
 ## Phase 2 — Closed Beta
+
+### 2026-12-13 우선순위 1~3 진행 결과
+
+1. 청산 후속 감시. 기존 IP당 구독 예산 안에서 위험 경고 직후 지갑에 임시 슬롯을 배정한다. 기본값은 기존 고정 관측을 유지하는 `0`이다. 운영 적용 후 구독 교체, 재연결, 실제 청산 체결과 Telegram 중복 여부를 관찰한다. 재연결 snapshot으로 수집 연속성을 입증할 수 없는 기간은 공백으로 기록한다.
+2. 운영 복구. PostgreSQL 복원본의 공개 스키마 테이블별 열 구성, 기본키, 행 수와 내용 해시를 비교하고 데이터 불일치를 시험하도록 CI를 보강했다. DB 크기 임계값 확인 명령과 Railway 볼륨 모니터링 절차를 [운영 런북](./DEPLOYMENT_RUNBOOK.md#postgresql-restore-parity-and-size-checks)에 기록했다. PostgreSQL CI 실행, 별도 보관한 운영 백업 복원, 실제 rollback, 볼륨 경보 연동은 후속 검증 항목이다.
+3. Closed Beta. 현재 Railway 운영 배포에서 비공개 페이지 5개 비로그인 401과 로그인 200, 공개 Market Briefs 200, 프런트·백엔드 파이프라인 API 정상 응답, 토큰 없는 백엔드 요청 401을 확인했다. 총 14개 HTTP 검사다. 실제 390px 브라우저·Telegram 수신 후 근거 링크 이동·초대 사용자 피드백은 남아 있다.
+
+재점검은 `backend/`에서 `BETA_ACCESS_PASSWORD`와 `BETA_API_TOKEN`을 프로세스 환경으로 주입한 뒤 `python -m app.beta_smoke --frontend <frontend-origin> --backend <backend-origin>`으로 실행한다. 결과는 경로별 상태 코드와 통과 여부만 기록한다.
 
 ### 목표
 
