@@ -91,3 +91,21 @@ def test_public_trades_are_not_collected_as_liquidations(monkeypatch):
     monkeypatch.setattr(store, "liquidation_events", [object()])
     assert asyncio.run(collect_liquidation_events()) == []
     assert store.collectors["liquidations"].status == "error"
+
+
+def test_missing_market_wide_feed_does_not_fail_wallet_sample_health(monkeypatch):
+    from app.services.pipeline_observability import collectors_healthy
+
+    monkeypatch.setattr(settings, "collector_enabled", True)
+    monkeypatch.setattr(store, "last_collect_at", NOW)
+    monkeypatch.setattr(store, "collectors", {})
+    store.record_collection("liquidations", 0, 1)
+    assert not collectors_healthy()
+    store.record_collection("market", 1, 1)
+    store.record_collection("watched_liquidations", 10, 10)
+    assert collectors_healthy()
+    assert get_readiness(now=NOW).collector.status == "ok"
+
+    store.record_collection("watched_liquidations", 0, 10)
+    assert not collectors_healthy()
+    assert get_readiness(now=NOW).collector.status == "degraded"

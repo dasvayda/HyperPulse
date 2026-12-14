@@ -9,8 +9,15 @@ from typing import Callable
 from app.services.store import store
 
 
+def required_collector_failures() -> list[str]:
+    # The legacy market-wide feed has no verified source. The watched wallet
+    # stream is a separate collector and still reports operational failures.
+    return [name for name, state in store.collectors.items()
+            if name != "liquidations" and state.status != "ok"]
+
+
 def collectors_healthy() -> bool:
-    return bool(store.collectors) and all(item.status == "ok" for item in store.collectors.values())
+    return any(name != "liquidations" for name in store.collectors) and not required_collector_failures()
 
 
 @asynccontextmanager

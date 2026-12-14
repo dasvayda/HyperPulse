@@ -10,6 +10,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models.schemas import ReadinessComponent, ReadinessStatus
 from app.services.cache import cache_backend_status
+from app.services.pipeline_observability import required_collector_failures
 from app.services.store import store
 
 
@@ -84,7 +85,7 @@ def get_readiness(*, now: datetime | None = None) -> ReadinessStatus:
     database = database_readiness(now=checked_at)
     cache = cache_readiness(now=checked_at)
     collector = collector_readiness(store.last_collect_at, now=checked_at)
-    failed = [name for name, state in store.collectors.items() if state.status != "ok"]
+    failed = required_collector_failures()
     if failed and collector.status == "ok":
         collector = collector.model_copy(update={
             "status": "degraded",
