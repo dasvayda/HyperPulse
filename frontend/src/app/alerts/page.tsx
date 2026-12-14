@@ -1,4 +1,6 @@
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { AlertPreferences } from "@/components/ui/AlertPreferences";
+import { publicTelegramUrl } from "@/lib/public-web";
 import {
   PageHeader,
   StatCard,
@@ -29,7 +31,7 @@ function alertGroup(event: string): keyof typeof alertTypes | undefined {
 }
 
 export default async function AlertsPage({ searchParams }: {
-  searchParams: Promise<{ asset?: string; type?: string; min?: string }>;
+  searchParams: Promise<{ asset?: string; watch?: string; type?: string; min?: string }>;
 }) {
   const [alerts, pipeline, delivery] = await Promise.all([
     getAlertsHistory(),
@@ -39,15 +41,21 @@ export default async function AlertsPage({ searchParams }: {
   const params = await searchParams;
   const assets = [...new Set(["BTC", "HYPE", ...alerts.flatMap(alert => alert.asset ? [alert.asset] : [])])].sort();
   const asset = typeof params.asset === "string" && assets.includes(params.asset) ? params.asset : "";
+  const watch = typeof params.watch === "string" ? [...new Set(params.watch.slice(0, 240).toUpperCase().split(",")
+    .map(value => value.trim()).filter(value => /^[A-Z0-9:_-]{1,24}$/.test(value)))].slice(0, 12) : [];
   const type = typeof params.type === "string" && Object.hasOwn(alertTypes, params.type) ? params.type : "";
   const min = typeof params.min === "string" && Object.hasOwn(minimums, params.min) ? params.min : "";
-  const filtered = Boolean(asset || type || min);
+  const filtered = Boolean(asset || watch.length || type || min);
   const matching = alerts.filter(alert =>
     (!asset || alert.asset === asset) &&
+    (!watch.length || watch.includes(alert.asset?.toUpperCase() ?? "")) &&
     (!type || alertGroup(alert.event_type) === type) &&
     (!min || (alert.event_size_usd ?? 0) >= Number(min))
   );
-  const telegramChannelUrl = process.env.NEXT_PUBLIC_TELEGRAM_CHANNEL_URL?.trim();
+  const publicWeb = process.env.PUBLIC_WEB_ENABLED === "true";
+  const configuredChannel = process.env.TELEGRAM_PUBLIC_CHANNEL_URL?.trim() ||
+    process.env.NEXT_PUBLIC_TELEGRAM_CHANNEL_URL?.trim();
+  const telegramChannelUrl = publicWeb ? publicTelegramUrl(configuredChannel) : configuredChannel;
 
   return (
     <DashboardLayout>
@@ -81,7 +89,7 @@ export default async function AlertsPage({ searchParams }: {
             </a>
           ) : (
             <p className="text-sm text-text-muted">
-              Channel access is shared with invited beta users.
+              {publicWeb ? "Free channel signups are currently unavailable." : "Channel access is shared with invited beta users."}
             </p>
           )}
         </div>
@@ -156,6 +164,11 @@ export default async function AlertsPage({ searchParams }: {
         <h2 id="history-heading" className="text-lg font-semibold text-text-primary">Recent alerts</h2>
         <p className="text-sm text-text-muted">Filter this web history. The Telegram channel sends the same posts to all subscribers.</p>
         <form method="get" action="/alerts" className="dashboard-filters grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+          <label className="col-span-2 flex min-w-0 flex-col gap-1 text-sm text-text-muted">
+            Watchlist (up to 12 assets)
+            <input name="watch" maxLength={240} defaultValue={watch.join(", ")} placeholder="BTC, ETH, HYPE"
+              className="rounded-lg border border-border bg-bg-surface px-3 py-2 text-text-primary" />
+          </label>
           <label className="flex min-w-0 flex-col gap-1 text-sm text-text-muted">
             Asset
             <select name="asset" defaultValue={asset} className="rounded-lg border border-border bg-bg-surface px-3 py-2 text-text-primary">
@@ -179,6 +192,7 @@ export default async function AlertsPage({ searchParams }: {
           </label>
           <button type="submit" className="min-h-11 rounded-lg border border-border px-4 py-2 text-sm text-text-primary hover:border-accent sm:min-h-0">Apply filters</button>
           {filtered ? <a href="/alerts" className="px-2 py-2 text-sm text-accent hover:underline">Clear</a> : null}
+          <AlertPreferences />
         </form>
         {min ? <p className="text-xs text-text-muted">Uses the amount moved for whale alerts and position size for liquidation risk. Rows without a recorded size are excluded.</p> : null}
         {filtered ? <p className="text-sm text-text-muted">{matching.length} of {alerts.length} recent alerts match</p> : null}

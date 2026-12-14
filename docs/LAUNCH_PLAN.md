@@ -244,6 +244,15 @@ HyperPulse API(`/backend`), Postgres 세 서비스를 배포한다. API와 수�
 
 ## Phase 3 — 공개 런칭 및 안정화
 
+### 2026-12-14 공개 전환 점검
+
+- 시장 전체 청산 피드 미제공은 API·화면에서 계속 드러난다. 수집기 준비 상태는 이 항목을 제외하고 실제 시장·고래·관측 지갑 수집 장애를 반영한다.
+- 공개 읽기 모드는 프런트엔드 `PUBLIC_WEB_ENABLED=true`로 켠다. 먼저 운영자명·문의 주소·정책 문구·도메인과 공개 Telegram 채널을 확정한다. 백엔드는 `BETA_ACCESS_ENABLED=true`와 서버 토큰을 유지한다. 공개 화면은 Home, Live Read, Liquidation Radar, Alerts, 세션 요약과 공개 브리프이며, 상세 증거·Labs와 운영 API는 보호한다. 무료 사용자 설정은 브라우저의 웹 필터에 적용된다. Telegram 개인별 발송과 계정 등록은 별도 범위다.
+- 공개 읽기 경로에는 배포 인스턴스별 요청 상한을 둔다. 분산 인스턴스로 확장할 때는 공통 제한 계층이 필요하다. 정책 페이지는 데이터 사용 범위와 서비스 한계를 설명한다. 공개 전 실제 운영 주체, 문의 주소, 로그 보존과 외부 처리 내역을 확인해 내용을 확정한다.
+- 현재 봇은 운영자 개인 채팅으로 전송한다. 공개 채널의 주소와 게시 권한을 확인한 뒤 무료 수신용과 내부 운영용의 발송 정책을 확정한다. Railway 프런트엔드 런타임의 `TELEGRAM_PUBLIC_CHANNEL_URL`에 공개 주소를 설정하고, X → `/alerts` → 채널 가입 → 모바일 웹 브리프 또는 세션 요약으로 이어지는 흐름을 확인한다.
+- 운영 Postgres의 일일 백업 일정 변경은 Railway 승인 확인 오류로 적용되지 않았다. 격리 PostgreSQL의 CI 복원은 운영 데이터 복원·배포 롤백 실증과 별도로 기록한다. Railway는 볼륨 스냅샷 복원을 동일 환경으로 제한하므로 운영 볼륨 전환 없이 복원 실증하려면 격리 PostgreSQL에 논리 덤프를 사용한다.
+  [Railway 볼륨 백업](https://docs.railway.com/volumes/backups) · [개인정보처리방침 작성지침](https://pipc.go.kr/np/cop/bbs/selectBoardList.do?bbsId=BS217&etc1=%ED%98%84%EC%9E%AC+%EC%95%88%EB%82%B4%EC%84%9C&mCode=D010030020)
+
 ### 목표
 
 불특정 사용자가 접근해도 예측 가능한 품질과 운영 대응이 가능한 상태로 전환한다.
